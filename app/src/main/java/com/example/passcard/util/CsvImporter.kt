@@ -19,7 +19,8 @@ data class PasswordEntryCsv(
     val category: String = "",
     val sourceRow: Int,
     val iconType: String = "generated",
-    val iconValue: String = ""
+    val iconValue: String = "",
+    val website: String = ""
 )
 
 data class ImportIssue(
@@ -47,10 +48,12 @@ object CsvImporter {
         NOTE,
         CATEGORY,
         ICON_TYPE,
-        ICON_VALUE
+        ICON_VALUE,
+        WEBSITE
     }
 
     private val serviceHeaders = setOf("服务", "名称", "网站", "站点", "网址", "service", "name", "title", "url", "site", "domain")
+    private val websiteHeaders = setOf("网址", "url", "uri", "website", "domain", "hostname", "链接")
     private val usernameHeaders = setOf("用户名", "账号", "账户", "user", "username", "login", "account")
     private val phoneHeaders = setOf("手机", "手机号", "电话", "phone", "tel", "mobile")
     private val emailHeaders = setOf("邮箱", "邮件", "email", "mail")
@@ -146,7 +149,8 @@ object CsvImporter {
         preserveFields: Boolean
     ): Result<PasswordEntryCsv> {
         return runCatching {
-            val service = getField(fields, CsvField.SERVICE, headerMap, 0, headerDetected, preserveFields)
+            val website = getField(fields, CsvField.WEBSITE, headerMap, 9, headerDetected, preserveFields)
+            val service = getField(fields, CsvField.SERVICE, headerMap, 0, headerDetected, preserveFields).ifBlank { website }
             val username = getField(fields, CsvField.USERNAME, headerMap, 1, headerDetected, preserveFields)
             val phone = getField(fields, CsvField.PHONE, headerMap, 2, headerDetected, preserveFields)
             val email = getField(fields, CsvField.EMAIL, headerMap, 3, headerDetected, preserveFields)
@@ -172,7 +176,8 @@ object CsvImporter {
                 category = category,
                 sourceRow = rowNumber,
                 iconType = iconType,
-                iconValue = iconValue
+                iconValue = iconValue,
+                website = website
             )
         }
     }
@@ -264,7 +269,11 @@ object CsvImporter {
         headers.forEachIndexed { index, header ->
             val key = normalizeHeader(header)
             when {
-                key in serviceHeaders && CsvField.SERVICE !in map -> map[CsvField.SERVICE] = index
+                key in websiteHeaders -> {
+                    if (CsvField.WEBSITE !in map) map[CsvField.WEBSITE] = index
+                    if (CsvField.SERVICE !in map) map[CsvField.SERVICE] = index
+                }
+                key in serviceHeaders -> map[CsvField.SERVICE] = index
                 key in usernameHeaders && CsvField.USERNAME !in map -> map[CsvField.USERNAME] = index
                 key in phoneHeaders && CsvField.PHONE !in map -> map[CsvField.PHONE] = index
                 key in emailHeaders && CsvField.EMAIL !in map -> map[CsvField.EMAIL] = index

@@ -12,7 +12,7 @@ class VaultBackupPasswordRoundTripTest {
     private val password = "  Violet lanterns 夜空 🔐  "
     private val metadata = VaultMetadata("device", "Phone", 1, 2, 7, 1, 1,
         VaultCrypto.KDF_VERSION_BACKUP_PASSWORD, VaultCrypto.FORMAT_VERSION)
-    private val record = VaultPasswordRecord("id", "Example", "user", "", "", "  exact secret 🔑  ", "", "", 1, 2)
+    private val record = VaultPasswordRecord("id", "Example", "user", "", "", "  exact secret 🔑  ", "", "", 1, 2, website = "https://example.com")
     private val crypto = VaultCrypto()
     private fun encrypted(backupPassword: String = password) = crypto.encryptVault(listOf(record), backupPassword, metadata).json
 
@@ -20,6 +20,11 @@ class VaultBackupPasswordRoundTripTest {
         val result = crypto.decryptVault(encrypted(), password)
         assertEquals(metadata, result.first)
         assertEquals(listOf(record), result.second)
+    }
+
+    @Test fun olderRecordWithoutWebsiteRestoresWithEmptyWebsite() {
+        val json = record.toJson().apply { remove("website") }
+        assertEquals("", VaultPasswordRecord.fromJson(json).website)
     }
 
     @Test fun spacesCaseAndWrongPasswordsCannotDecrypt() {

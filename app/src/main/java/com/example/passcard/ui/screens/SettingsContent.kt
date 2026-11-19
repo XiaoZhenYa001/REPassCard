@@ -3,11 +3,13 @@ package com.example.passcard.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -20,6 +22,7 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Password
 import androidx.compose.material.icons.outlined.Shield
@@ -39,6 +42,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.dp
 import com.example.passcard.R
 import com.example.passcard.ui.components.ProfileCard
 import com.example.passcard.ui.components.SectionTitle
@@ -164,6 +169,7 @@ fun SettingsContent(
                 onClick = { onThemeDropdownToggle(themeItemOffset, themeItemSize) },
                 onPositioned = { offset, size -> themeItemOffset = offset; themeItemSize = size },
                 iconBackgroundColor = IconBgOrange,
+                trailingIcon = Icons.Outlined.KeyboardArrowDown,
                 colors = themeColors
             )
             SettingItem(
@@ -173,6 +179,7 @@ fun SettingsContent(
                 onClick = { onLanguageDropdownToggle(languageItemOffset, languageItemSize) },
                 onPositioned = { offset, size -> languageItemOffset = offset; languageItemSize = size },
                 iconBackgroundColor = IconBgPurple,
+                trailingIcon = Icons.Outlined.KeyboardArrowDown,
                 colors = themeColors
             )
             SettingItem(
@@ -199,19 +206,24 @@ fun SettingsContent(
         }
         Column(verticalArrangement = Arrangement.spacedBy(Spacing10)) {
             SectionTitle(title = if (isZh) "安全与隐私" else "Security & privacy", colors = themeColors)
-            Box {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val menuWidth = minOf(180.dp, maxWidth)
                 SettingItem(
                     icon = Icons.Outlined.Lock,
                     label = if (isZh) "自动锁定" else "Auto Lock",
                     trailingText = currentAutoLockLabel,
                     onClick = { showAutoLockDelayPicker = !showAutoLockDelayPicker },
                     iconBackgroundColor = IconBgBlue,
+                    trailingIcon = Icons.Outlined.KeyboardArrowDown,
                     colors = themeColors
                 )
                 DropdownMenu(
                     expanded = showAutoLockDelayPicker,
                     onDismissRequest = { showAutoLockDelayPicker = false },
-                    modifier = Modifier.background(themeColors.surface)
+                    // Native menu offsets mirror with layout direction and still
+                    // choose above/below the complete row when space is limited.
+                    offset = DpOffset(maxWidth - menuWidth, 0.dp),
+                    modifier = Modifier.width(menuWidth).background(themeColors.surface)
                 ) {
                     autoLockDelayOptions.forEach { (seconds, label) ->
                         DropdownMenuItem(
@@ -257,6 +269,7 @@ fun SettingsContent(
                         trailingText = currentDelayLabel,
                         onClick = { showClipboardDelayPicker = !showClipboardDelayPicker },
                         iconBackgroundColor = IconBgOrange,
+                        trailingIcon = Icons.Outlined.KeyboardArrowDown,
                         colors = themeColors
                     )
                     DropdownMenu(

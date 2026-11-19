@@ -63,7 +63,8 @@ data class EditUiState(
     val note: String = "",
     val iconType: String = PasswordIconType.GENERATED,
     val iconValue: String = "",
-    val isNew: Boolean = true
+    val isNew: Boolean = true,
+    val website: String = ""
 )
 
 // EditUiState 的 Saver，用于 rememberSaveable 防止屏幕旋转数据丢失
@@ -71,7 +72,7 @@ val EditUiStateSaver = listSaver<EditUiState, Any>(
     save = { state ->
         listOf(
             state.id, state.name, state.username, state.phone, state.email,
-            state.password, state.category, state.note, state.iconType, state.iconValue, state.isNew
+            state.password, state.category, state.note, state.iconType, state.iconValue, state.isNew, state.website
         )
     },
     restore = { list ->
@@ -86,7 +87,8 @@ val EditUiStateSaver = listSaver<EditUiState, Any>(
             note = list[7] as String,
             iconType = list[8] as String,
             iconValue = list[9] as String,
-            isNew = list[10] as Boolean
+            isNew = list[10] as Boolean,
+            website = list.getOrNull(11) as? String ?: ""
         )
     }
 )
@@ -120,6 +122,7 @@ fun EditScreen(
                 username = password.username,
                 phone = password.phone,
                 email = password.email,
+                website = password.website,
                 password = password.password,
                 category = password.category,
                 note = password.note,
@@ -141,6 +144,7 @@ fun EditScreen(
 
     var showDiscardDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var showGeneratePasswordDialog by remember { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
     var showCategoryDialog by remember { mutableStateOf(false) }
     var newCategory by remember { mutableStateOf("") }
@@ -286,6 +290,7 @@ fun EditScreen(
             uiState.username.isBlank() &&
             uiState.phone.isBlank() &&
             uiState.email.isBlank() &&
+            uiState.website.isBlank() &&
             uiState.password.isBlank() &&
             uiState.category.isBlank() &&
             uiState.note.isBlank()
@@ -307,6 +312,7 @@ fun EditScreen(
             username = uiState.username,
             phone = uiState.phone,
             email = uiState.email,
+            website = uiState.website,
             password = uiState.password,
             category = PasswordCategories.key(uiState.category),
             note = uiState.note,
@@ -431,6 +437,14 @@ fun EditScreen(
                 placeholder = if (currentLanguage == AppLanguage.CHINESE) "服务名称" else "Service name"
             )
             
+            InputField(
+                enabled = !isSaving,
+                label = if (isZh) "网址" else "Website",
+                value = uiState.website,
+                onValueChange = { uiState = uiState.copy(website = it) },
+                placeholder = "https://example.com"
+            )
+
             // 用户名输入
             InputField(
                 enabled = !isSaving,
@@ -484,8 +498,11 @@ fun EditScreen(
                 FilledTonalButton(
                     enabled = !isSaving,
                     onClick = {
-                        val generated = RandomPasswordGenerator.generate(generationSpec)
-                        uiState = uiState.copy(password = generated)
+                        if (uiState.password.isEmpty()) {
+                            uiState = uiState.copy(password = RandomPasswordGenerator.generate(generationSpec))
+                        } else {
+                            showGeneratePasswordDialog = true
+                        }
                     },
                     shape = RoundedCornerShape(Radius14),
                     colors = ButtonDefaults.filledTonalButtonColors(
@@ -544,6 +561,34 @@ fun EditScreen(
         }
     }
 
+    if (showGeneratePasswordDialog) {
+        AlertDialog(
+            onDismissRequest = { showGeneratePasswordDialog = false },
+            title = { Text(if (isZh) "替换当前密码？" else "Replace current password?") },
+            text = {
+                Text(
+                    if (isZh) {
+                        "生成随机密码会替换当前密码，不会更改网站或应用中的登录密码。"
+                    } else {
+                        "Generating a random password will replace the current password here. It will not change your password on the website or app."
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    uiState = uiState.copy(password = RandomPasswordGenerator.generate(generationSpec))
+                    showGeneratePasswordDialog = false
+                }) {
+                    Text(if (isZh) "生成并替换" else "Generate and replace")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showGeneratePasswordDialog = false }) {
+                    Text(if (isZh) "取消" else "Cancel")
+                }
+            }
+        )
+    }
     if (showCategoryDialog) {
         AlertDialog(
             onDismissRequest = { showCategoryDialog = false },

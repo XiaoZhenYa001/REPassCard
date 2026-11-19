@@ -45,7 +45,7 @@ import androidx.paging.PagingData
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
 import com.example.passcard.ui.components.PasswordListItem
-import com.example.passcard.ui.components.SearchBar
+import com.example.passcard.ui.components.PasswordSearchBar
 import com.example.passcard.ui.components.CategoryTagRow
 import com.example.passcard.ui.theme.rememberThemeColors
 import kotlinx.coroutines.flow.Flow
@@ -215,11 +215,11 @@ private fun SearchField(
     Box(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp)
     ) {
-        SearchBar(
+        PasswordSearchBar(
             value = value,
             onValueChange = onValueChange,
             placeholder = AppStrings.searchPasswords(currentLanguage),
-            clearContentDescription = if (currentLanguage == AppLanguage.CHINESE) "清空搜索" else "Clear search"
+            isChinese = currentLanguage == AppLanguage.CHINESE
         )
     }
 }

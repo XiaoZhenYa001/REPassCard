@@ -18,7 +18,8 @@ internal fun PasswordEntity.toPasswordItem(): PasswordItem {
         updatedAt = updatedAt,
         revision = revision,
         deviceId = deviceId,
-        deletedAt = deletedAt
+        deletedAt = deletedAt,
+        website = website
     )
 }
 
@@ -38,6 +39,7 @@ internal fun PasswordItem.toPasswordEntity(): PasswordEntity {
         updatedAt = updatedAt,
         revision = revision,
         deviceId = deviceId,
-        deletedAt = deletedAt
+        deletedAt = deletedAt,
+        website = website
     )
 }

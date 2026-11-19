@@ -12,7 +12,7 @@ class CsvRoundTripTest {
             ExportPasswordEntry(service = " Example, Inc ", username = " user ", phone = " phone ",
                 email = " mail ", password = "  pass\t\r\nword  ",
                 note = "  line one\rline two\n\"quoted\"  ", category = " Work ",
-                iconType = "emoji", iconValue = "🔑")
+                iconType = "emoji", iconValue = "🔑", website = "https://example.com/login")
         )
         val writer = StringWriter()
         CsvExporter.writeCsv(writer, originals)
@@ -35,8 +35,14 @@ class CsvRoundTripTest {
         assertEquals("generated", result.entries.single().iconType)
     }
 
+    @Test fun websiteAndNameAreBothPreservedRegardlessOfColumnOrder() {
+        val result = CsvImporter.parseCsvContent("url,name,username,password\nhttps://example.com,Example,user,secret")
+        assertEquals("Example", result.entries.single().service)
+        assertEquals("https://example.com", result.entries.single().website)
+    }
+
     private fun ExportPasswordEntry.toContent() = ImportRecordContent(service, username, phone, email,
-        password, note, category, iconType, iconValue)
+        password, note, category, iconType, iconValue, website)
     private fun PasswordEntryCsv.toContent() = ImportRecordContent(service, username, phone, email,
-        password, note, category, iconType, iconValue)
+        password, note, category, iconType, iconValue, website)
 }

@@ -1,5 +1,6 @@
 package com.example.passcard.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -28,5 +29,6 @@ data class PasswordEntity(
     val updatedAt: Long = System.currentTimeMillis(),
     val revision: Long = 0L,
     val deviceId: String = "",
-    val deletedAt: Long? = null
+    val deletedAt: Long? = null,
+    @ColumnInfo(defaultValue = "''") val website: String = ""
 )

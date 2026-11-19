@@ -87,6 +87,12 @@ fun FormatPickerSheet(
                 isAppearanceLightNavigationBars = !themeColors.isDark
             }
         }
+        // This Dialog owns a separate edge-to-edge window. Read its full safe area rather than
+        // subtracting insets consumed by the calling screen, and keep it outside scrolling content.
+        val bottomSafeArea = WindowInsets.safeDrawing
+            .union(WindowInsets.mandatorySystemGestures)
+            .asPaddingValues()
+            .calculateBottomPadding()
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
             Box(
                 Modifier.matchParentSize()
@@ -102,14 +108,18 @@ fun FormatPickerSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    // Keep the sheet below cutouts/status bars when its content needs to scroll.
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
                     .graphicsLayer { translationY = size.height * sheetOffset.value }
                     .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                     .background(themeColors.background)
+                    // Keep the last card above system navigation even while content is scrolling.
+                    // The existing 32dp also provides breathing room when all insets are zero.
+                    .padding(bottom = bottomSafeArea + 32.dp)
                     .semantics { paneTitle = title }
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = Spacing20)
-                    .padding(top = Spacing12, bottom = Spacing20)
-                    .navigationBarsPadding(),
+                    .padding(top = Spacing12),
                 verticalArrangement = Arrangement.spacedBy(Spacing16)
             ) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {

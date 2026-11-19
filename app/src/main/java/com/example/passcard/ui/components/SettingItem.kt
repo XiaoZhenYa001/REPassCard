@@ -77,7 +77,8 @@ fun SettingItem(
     showChevron: Boolean = true,
     iconBackgroundColor: Color = IconBgPurple,
     onPositioned: ((offset: IntOffset, size: IntSize) -> Unit)? = null,
-    colors: ThemeColors = rememberThemeColors()
+    colors: ThemeColors = rememberThemeColors(),
+    trailingIcon: ImageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight
 ) {
     val positionedModifier = if (onPositioned != null) {
         Modifier.onGloballyPositioned { coordinates ->
@@ -138,7 +139,7 @@ fun SettingItem(
                 }
                 if (showChevron) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                        imageVector = trailingIcon,
                         contentDescription = null,
                         tint = colors.muted,
                         modifier = Modifier.size(18.dp)

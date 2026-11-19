@@ -70,7 +70,8 @@ private fun PasswordEntity.toVaultRecord(): VaultPasswordRecord {
         deviceId = deviceId,
         deletedAt = deletedAt,
         iconType = iconType,
-        iconValue = iconValue
+        iconValue = iconValue,
+        website = website
     )
 }
 
@@ -90,6 +91,7 @@ private fun VaultPasswordRecord.toPasswordEntity(): PasswordEntity {
         deviceId = deviceId,
         deletedAt = deletedAt,
         iconType = iconType,
-        iconValue = iconValue
+        iconValue = iconValue,
+        website = website
     )
 }

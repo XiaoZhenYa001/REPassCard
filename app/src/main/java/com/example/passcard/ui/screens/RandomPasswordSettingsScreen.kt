@@ -1,7 +1,6 @@
 package com.example.passcard.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -51,10 +50,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -99,6 +99,8 @@ fun RandomPasswordSettingsScreen(
 ) {
     val themeColors = LocalThemeColors.current
     val context = LocalContext.current
+    val hapticFeedback = LocalHapticFeedback.current
+    val inputModeManager = LocalInputModeManager.current
     val isZh = currentLanguage == AppLanguage.CHINESE
     var spec by remember(preferencesManager) {
         mutableStateOf(preferencesManager?.randomPasswordSpec ?: RandomPasswordSpec())
@@ -107,20 +109,21 @@ fun RandomPasswordSettingsScreen(
     var expandedGroup by rememberSaveable { mutableStateOf<String?>(null) }
     val strength = remember(spec) { RandomPasswordGenerator.strength(spec) }
 
-    fun updateSpec(next: RandomPasswordSpec) {
+    fun updateSpec(next: RandomPasswordSpec): Boolean {
         if (!next.hasSelectedCharacters) {
             Toast.makeText(
                 context,
                 if (isZh) "至少保留一个可用字符" else "Keep at least one available character",
                 Toast.LENGTH_SHORT
             ).show()
-            return
+            return false
         }
         val normalized = next.normalized()
-        if (normalized == spec) return
+        if (normalized == spec) return false
         spec = normalized
         preferencesManager?.randomPasswordSpec = spec
         preview = RandomPasswordGenerator.generate(spec)
+        return true
     }
 
     Column(
@@ -250,7 +253,13 @@ fun RandomPasswordSettingsScreen(
                         expanded = expandedGroup == group.name,
                         isZh = isZh,
                         onExpand = { expandedGroup = if (expandedGroup == group.name) null else group.name },
-                        onSelectionChange = { updateSpec(spec.withSelectedCharacters(group, it)) }
+                        onSelectionChange = {
+                            if (updateSpec(spec.withSelectedCharacters(group, it)) &&
+                                inputModeManager.inputMode == InputMode.Touch
+                            ) {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                        }
                     )
                 }
             }
@@ -484,12 +493,6 @@ private fun CharacterChoice(
     onClick: () -> Unit
 ) {
     val themeColors = LocalThemeColors.current
-    val touchInput = LocalInputModeManager.current.inputMode == InputMode.Touch
-    val background = animateColorAsState(
-        targetValue = if (selected) themeColors.primaryLight else themeColors.surfaceVariant,
-        animationSpec = tween(if (touchInput) MotionDuration.Fast else 0, easing = MotionEasing.EnterExit),
-        label = "character_selection"
-    )
     PressableScale(
         enabled = enabled,
         onClick = onClick,
@@ -502,17 +505,32 @@ private fun CharacterChoice(
         Box(
             modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(Radius10))
-                .drawBehind { drawRect(background.value) }
-                .padding(horizontal = Spacing12, vertical = Spacing8),
+                .background(
+                    if (selected) themeColors.primaryPressed
+                    else themeColors.onSurface.copy(alpha = if (themeColors.isDark) 0.32f else 0.18f)
+                ),
             contentAlignment = Alignment.Center
         ) {
+            // The offset edge makes selected keys raised and unselected keys inset.
+            Box(
+                modifier = Modifier.matchParentSize()
+                    .padding(
+                        start = 1.dp,
+                        end = 1.dp,
+                        top = if (selected) 1.dp else 3.dp,
+                        bottom = if (selected) 4.dp else 1.dp
+                    )
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(if (selected) themeColors.primary else themeColors.surfaceVariant)
+            )
             Text(
                 text = character.toString(),
                 style = MaterialTheme.typography.bodyLarge.copy(
                     fontFamily = FontFamily.Monospace,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
                 ),
-                color = if (selected) themeColors.primary else themeColors.onSurfaceVariant
+                color = if (selected) themeColors.onPrimary else themeColors.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = Spacing12, vertical = Spacing8)
             )
         }
     }

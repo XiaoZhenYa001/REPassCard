@@ -54,7 +54,7 @@ import com.example.passcard.ui.components.LoadingIndicator
 import com.example.passcard.ui.components.CategoryTagRow
 import com.example.passcard.ui.components.PasswordListItem
 import com.example.passcard.ui.components.PressableScale
-import com.example.passcard.ui.components.SearchBar
+import com.example.passcard.ui.components.PasswordSearchBar
 import com.example.passcard.ui.theme.IconBgBlue
 import com.example.passcard.ui.theme.LocalThemeColors
 import com.example.passcard.ui.theme.Radius10
@@ -132,8 +132,8 @@ fun HomeContent(
 
         item(key = "header_search_spacing", contentType = "spacing") { Spacer(Modifier.height(Spacing24)) }
         item(key = "home_search", contentType = "search") {
-            SearchBar(value = searchQuery, onValueChange = onSearchQueryChange, placeholder = searchPlaceholder,
-                clearContentDescription = if (isZh) "清空搜索" else "Clear search")
+            PasswordSearchBar(value = searchQuery, onValueChange = onSearchQueryChange,
+                placeholder = searchPlaceholder, isChinese = isZh)
         }
 
         item(key = "search_metrics_spacing", contentType = "spacing") { Spacer(Modifier.height(Spacing24)) }

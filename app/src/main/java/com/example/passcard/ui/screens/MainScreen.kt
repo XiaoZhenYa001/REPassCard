@@ -7,6 +7,8 @@ import androidx.activity.compose.BackHandler
 import androidx.biometric.BiometricManager
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -272,7 +274,7 @@ fun MainContainer(
         modifier = Modifier.fillMaxSize(),
         transitionSpec = {
             // Every route fills the viewport; no container size interpolation is needed.
-            mainRouteTransition(initialState, targetState).using(null)
+            mainRouteTransition(initialState, targetState, layoutDirection, touchInput).using(null)
         },
         label = "main_route_content"
     ) routeContent@{ route ->
@@ -716,25 +718,30 @@ private fun biometricUnavailableMessage(
 
 private fun mainRouteTransition(
     initialRoute: MainRoute,
-    targetRoute: MainRoute
+    targetRoute: MainRoute,
+    layoutDirection: LayoutDirection,
+    touchInput: Boolean
 ): ContentTransform {
+    // Keyboard navigation should respond immediately, as tab navigation already does.
+    if (!touchInput) return EnterTransition.None togetherWith ExitTransition.None
+    val direction = if (layoutDirection == LayoutDirection.Rtl) -1 else 1
     val transition = when (mainNavigationDirection(initialRoute, targetRoute)) {
         MainNavigationDirection.FORWARD -> {
             slideInHorizontally(
-                initialOffsetX = { width -> width / 12 },
+                initialOffsetX = { width -> direction * width / 12 },
                 animationSpec = tween(MotionDuration.Emphasized, easing = MotionEasing.EnterExit)
             ) + fadeIn(tween(MotionDuration.Standard, easing = MotionEasing.EnterExit)) togetherWith slideOutHorizontally(
-                targetOffsetX = { width -> -width / 24 },
+                targetOffsetX = { width -> -direction * width / 24 },
                 animationSpec = tween(MotionDuration.Exit, easing = MotionEasing.EnterExit)
             ) + fadeOut(tween(MotionDuration.Exit, easing = MotionEasing.EnterExit))
         }
 
         MainNavigationDirection.BACKWARD -> {
             slideInHorizontally(
-                initialOffsetX = { width -> -width / 24 },
+                initialOffsetX = { width -> -direction * width / 24 },
                 animationSpec = tween(MotionDuration.Emphasized, easing = MotionEasing.EnterExit)
             ) + fadeIn(tween(MotionDuration.Standard, easing = MotionEasing.EnterExit)) togetherWith slideOutHorizontally(
-                targetOffsetX = { width -> width / 12 },
+                targetOffsetX = { width -> direction * width / 12 },
                 animationSpec = tween(MotionDuration.Exit, easing = MotionEasing.EnterExit)
             ) + fadeOut(tween(MotionDuration.Exit, easing = MotionEasing.EnterExit))
         }

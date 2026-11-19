@@ -110,6 +110,7 @@ object PlaintextDatabaseMigrator {
             username = getString("username"),
             phone = getStringOrDefault("phone", ""),
             email = getStringOrDefault("email", ""),
+            website = getStringOrDefault("website", ""),
             password = getString("password"),
             category = getStringOrDefault("category", ""),
             note = getStringOrDefault("note", ""),

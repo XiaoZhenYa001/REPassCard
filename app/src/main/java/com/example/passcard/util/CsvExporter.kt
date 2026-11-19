@@ -41,10 +41,10 @@ object CsvExporter {
 
     internal fun writeCsv(writer: Writer, passwords: List<ExportPasswordEntry>) {
         writer.write("\uFEFF")
-        writer.write("服务,用户名,手机号,邮箱,密码,备注,分类,icon_type,icon_value\n")
+        writer.write("服务,用户名,手机号,邮箱,密码,备注,分类,icon_type,icon_value,网址\n")
         passwords.forEach { entry ->
             writer.write(listOf(entry.service, entry.username, entry.phone, entry.email,
-                entry.password, entry.note, entry.category, entry.iconType, entry.iconValue)
+                entry.password, entry.note, entry.category, entry.iconType, entry.iconValue, entry.website)
                 .joinToString(",") { escapeCsvField(it) })
             writer.write("\n")
         }
@@ -80,5 +80,6 @@ data class ExportPasswordEntry(
     val note: String = "",
     val category: String = "",
     val iconType: String = "generated",
-    val iconValue: String = ""
+    val iconValue: String = "",
+    val website: String = ""
 )

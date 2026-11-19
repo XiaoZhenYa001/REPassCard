@@ -120,6 +120,7 @@ fun rememberMainFileActions(
                             username = entry.username,
                             phone = entry.phone,
                             email = entry.email,
+                            website = entry.website,
                             password = entry.password,
                             category = entry.category,
                             note = entry.note,
@@ -194,6 +195,7 @@ fun rememberMainFileActions(
                             username = password.username,
                             phone = password.phone,
                             email = password.email,
+                            website = password.website,
                             password = password.password,
                             note = password.note,
                             category = password.category,
@@ -262,6 +264,7 @@ fun rememberMainFileActions(
                             username = entry.username,
                             phone = entry.phone,
                             email = entry.email,
+                            website = entry.website,
                             password = entry.password,
                             note = entry.note,
                             category = entry.category,
@@ -390,13 +393,13 @@ private data class PreparedImport(
 )
 
 private fun PasswordItem.importContent() = ImportRecordContent(
-    name, username, phone, email, password, note, category, iconType, iconValue
+    name, username, phone, email, password, note, category, iconType, iconValue, website
 )
 
 private fun PasswordEntryCsv.importContent() = ImportRecordContent(
-    service, username, phone, email, password, note, category, iconType, iconValue
+    service, username, phone, email, password, note, category, iconType, iconValue, website
 )
 
 private fun ImportEntry.importContent() = ImportRecordContent(
-    service, username, phone, email, password, note, category, iconType, iconValue
+    service, username, phone, email, password, note, category, iconType, iconValue, website
 )

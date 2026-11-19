@@ -3,9 +3,14 @@ package com.example.passcard.ui.screens
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
@@ -75,12 +80,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -113,6 +125,8 @@ import com.example.passcard.sync.CloudConditionalWriteCheckException
 import com.example.passcard.sync.CloudWriteConflictException
 import com.example.passcard.sync.S3CloudStorage
 import com.example.passcard.ui.theme.ElevationLevel
+import com.example.passcard.ui.theme.MotionDuration
+import com.example.passcard.ui.theme.MotionEasing
 import com.example.passcard.ui.theme.Radius18
 import com.example.passcard.ui.theme.Radius24
 import com.example.passcard.ui.theme.Spacing12
@@ -795,11 +809,11 @@ fun CloudSyncContent(
                 expanded = connectionExpanded,
                 onToggle = { connectionExpanded = !connectionExpanded },
                 themeColors = themeColors
-            ) {
+            ) { contentEnabled ->
                 CloudConnectionEditor(
                     zh = zh,
                     themeColors = themeColors,
-                    busy = busy,
+                    busy = busy || !contentEnabled,
                     endpoint = configuration.endpoint,
                     onEndpointChange = { configuration.endpoint = it },
                     region = configuration.region,
@@ -841,12 +855,12 @@ fun CloudSyncContent(
                 expanded = securityExpanded,
                 onToggle = { securityExpanded = !securityExpanded },
                 themeColors = themeColors
-            ) {
+            ) { contentEnabled ->
                 CloudSecurityEditor(
                     zh = zh,
                     themeColors = themeColors,
                     hasSavedPassword = hasSavedPassword,
-                    busy = busy,
+                    busy = busy || !contentEnabled,
                     onRemoveSavedPassword = {
                         if (!busy) {
                             BiometricKeyStore.clear(context)
@@ -860,7 +874,7 @@ fun CloudSyncContent(
                     themeColors = themeColors,
                     frequency = autoUploadFrequency,
                     onFrequencyChange = ::selectAutomaticUploadFrequency,
-                    enabled = !busy,
+                    enabled = !busy && contentEnabled,
                     lastRunAt = preferencesManager.lastAutoUploadAt,
                     lastStatus = preferencesManager.lastAutoUploadStatus,
                     lastMessage = preferencesManager.lastAutoUploadMessage
@@ -886,7 +900,7 @@ fun CloudSyncContent(
                 expanded = detailsExpanded,
                 onToggle = { detailsExpanded = !detailsExpanded },
                 themeColors = themeColors
-            ) {
+            ) { _ ->
                 CloudSyncDetails(
                     zh = zh,
                     themeColors = themeColors,
@@ -1259,7 +1273,7 @@ private fun CloudProgressCard(
 }
 
 @Composable
-private fun CloudDisclosureCard(
+internal fun CloudDisclosureCard(
     zh: Boolean,
     title: String,
     summary: String,
@@ -1268,16 +1282,36 @@ private fun CloudDisclosureCard(
     expanded: Boolean,
     onToggle: () -> Unit,
     themeColors: ThemeColors,
-    content: @Composable ColumnScope.() -> Unit
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.(enabled: Boolean) -> Unit
 ) {
+    val touchInput = LocalInputModeManager.current.inputMode == InputMode.Touch
+    val duration = if (touchInput) MotionDuration.Emphasized else 0
+    val chevron = animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(duration, easing = MotionEasing.EnterExit),
+        label = "cloud_disclosure_chevron"
+    )
+    val focusManager = LocalFocusManager.current
+    val headerFocusRequester = remember { FocusRequester() }
+    var contentHasFocus by remember { mutableStateOf(false) }
+
+    LaunchedEffect(expanded) {
+        if (!expanded && contentHasFocus) {
+            focusManager.clearFocus(force = true)
+            if (!touchInput) headerFocusRequester.requestFocus()
+        }
+    }
+
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(Radius18),
         colors = CardDefaults.cardColors(containerColor = themeColors.surface)
     ) {
         Column(Modifier.fillMaxWidth()) {
             Row(
                 Modifier.fillMaxWidth()
+                    .focusRequester(headerFocusRequester)
                     .semantics(mergeDescendants = true) {
                         stateDescription = if (expanded) {
                             if (zh) "已展开" else "Expanded"
@@ -1292,7 +1326,11 @@ private fun CloudDisclosureCard(
                         } else {
                             if (zh) "展开" else "Expand"
                         },
-                        onClick = onToggle
+                        onClick = {
+                            // Release a text field before its exit, including the IME connection.
+                            if (expanded && contentHasFocus) focusManager.clearFocus(force = true)
+                            onToggle()
+                        }
                     )
                     .padding(Spacing16),
                 verticalAlignment = Alignment.CenterVertically
@@ -1317,17 +1355,35 @@ private fun CloudDisclosureCard(
                 Icon(
                     Icons.Outlined.KeyboardArrowDown,
                     null,
-                    Modifier.size(22.dp).graphicsLayer { rotationZ = if (expanded) 180f else 0f },
+                    Modifier.size(22.dp).graphicsLayer { rotationZ = chevron.value },
                     tint = themeColors.muted
                 )
             }
-            if (expanded) {
-                HorizontalDivider(Modifier.padding(horizontal = Spacing16), color = themeColors.border)
+            // Height is intentional here: following disclosures must move with this short accordion.
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically(
+                    tween(duration, easing = MotionEasing.EnterExit), expandFrom = Alignment.Top
+                ) + fadeIn(tween(duration, easing = MotionEasing.EnterExit)),
+                exit = shrinkVertically(
+                    tween(duration, easing = MotionEasing.EnterExit), shrinkTowards = Alignment.Top
+                ) + fadeOut(tween(duration, easing = MotionEasing.EnterExit))
+            ) {
                 Column(
-                    Modifier.fillMaxWidth().padding(Spacing16),
-                    verticalArrangement = Arrangement.spacedBy(Spacing12),
-                    content = content
-                )
+                    Modifier.fillMaxWidth()
+                        .onFocusChanged { contentHasFocus = it.hasFocus }
+                        .focusGroup()
+                        .then(if (expanded) Modifier else Modifier.clearAndSetSemantics { })
+                ) {
+                    HorizontalDivider(Modifier.padding(horizontal = Spacing16), color = themeColors.border)
+                    Column(
+                        Modifier.fillMaxWidth().padding(Spacing16),
+                        verticalArrangement = Arrangement.spacedBy(Spacing12)
+                    ) {
+                        // Exiting content remains drawn but its controls must stop accepting input.
+                        content(expanded)
+                    }
+                }
             }
         }
     }

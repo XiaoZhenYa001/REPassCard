@@ -43,7 +43,7 @@ object JsonImporter {
         "分类", "类别", "分组", "标签"
     )
     private val urlKeys = setOf(
-        "url", "uri", "website", "href", "login_uri",
+        "url", "uri", "website", "href", "login_uri", "domain", "hostname",
         "网址", "链接"
     )
 
@@ -168,7 +168,8 @@ object JsonImporter {
         category = obj.optString("category"),
         sourceRow = rowNumber,
         iconType = obj.optString("iconType", "generated"),
-        iconValue = obj.optString("iconValue")
+        iconValue = obj.optString("iconValue"),
+        website = obj.optString("website")
     )
 
     /** Map known field aliases, including flattened login fields from other password managers. */
@@ -195,7 +196,8 @@ object JsonImporter {
             category = category,
             sourceRow = rowNumber,
             iconType = findField(flatMap, setOf("icontype", "icon_type", "图标类型")).ifBlank { "generated" },
-            iconValue = findField(flatMap, setOf("iconvalue", "icon_value", "图标值"))
+            iconValue = findField(flatMap, setOf("iconvalue", "icon_value", "图标值")),
+            website = findField(flatMap, urlKeys)
         )
     }
 

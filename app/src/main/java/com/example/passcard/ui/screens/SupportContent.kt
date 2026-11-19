@@ -350,7 +350,7 @@ fun AboutContent(
                 color = themeColors.onBackground
             )
             Text(
-                text = "v0.81",
+                text = "v0.82",
                 style = MaterialTheme.typography.bodyMedium,
                 color = themeColors.onSurfaceVariant
             )

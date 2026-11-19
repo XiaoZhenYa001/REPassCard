@@ -210,7 +210,8 @@ data class VaultPasswordRecord(
     val deletedAt: Long? = null,
     val iconType: String = "generated",
     val iconValue: String = "",
-    val iconAssetId: String? = null
+    val iconAssetId: String? = null,
+    val website: String = ""
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -218,6 +219,7 @@ data class VaultPasswordRecord(
         put("username", username)
         put("phone", phone)
         put("email", email)
+        put("website", website)
         put("password", password)
         put("category", category)
         put("note", note)
@@ -242,6 +244,7 @@ data class VaultPasswordRecord(
                 username = json.optString("username", ""),
                 phone = json.optString("phone", ""),
                 email = json.optString("email", ""),
+                website = json.optString("website", ""),
                 password = json.optString("password", ""),
                 category = json.optString("category", ""),
                 note = json.optString("note", ""),

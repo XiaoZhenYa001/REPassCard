@@ -437,6 +437,9 @@ private fun ImportEntryItem(
                 if (entry.isDuplicate) {
                     Text(if (isZh) "重复记录 · 导入时跳过" else "Duplicate · skipped during import", style = MaterialTheme.typography.labelSmall, color = colors.warning)
                 }
+                if (entry.website.isNotBlank()) {
+                    Text(entry.website, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 if (entry.note.isNotBlank()) {
                     Text(entry.note, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
@@ -544,7 +547,8 @@ data class ImportEntry(
     val sourceRow: Int = 0,
     val isDuplicate: Boolean = false,
     val iconType: String = "generated",
-    val iconValue: String = ""
+    val iconValue: String = "",
+    val website: String = ""
 )
 
 enum class ImportReceiptLevel {

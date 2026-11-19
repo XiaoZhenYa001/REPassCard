@@ -14,8 +14,8 @@ android {
         applicationId = "com.example.passcard"
         minSdk = 28
         targetSdk = 35
-        versionCode = 81
-        versionName = "0.81"
+        versionCode = 82
+        versionName = "0.82"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

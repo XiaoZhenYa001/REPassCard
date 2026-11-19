@@ -20,7 +20,8 @@ data class PasswordItem(
     val updatedAt: Long = createdAt,
     val revision: Long = 0L,
     val deviceId: String = "",
-    val deletedAt: Long? = null
+    val deletedAt: Long? = null,
+    val website: String = ""
 )
 
 @Immutable

@@ -55,6 +55,7 @@ object JsonExporter {
                     put("username", entry.username)
                     put("phone", entry.phone)
                     put("email", entry.email)
+                    put("website", entry.website)
                     put("password", entry.password)
                     put("note", entry.note)
                     put("category", entry.category)

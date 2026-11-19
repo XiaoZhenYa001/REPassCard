@@ -10,7 +10,8 @@ data class ImportRecordContent(
     val note: String = "",
     val category: String = "",
     val iconType: String = "generated",
-    val iconValue: String = ""
+    val iconValue: String = "",
+    val website: String = ""
 )
 
 object ImportDeduplication {
