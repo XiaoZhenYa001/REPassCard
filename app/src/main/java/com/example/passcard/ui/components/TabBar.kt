@@ -54,6 +54,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,6 +65,8 @@ import com.example.passcard.ui.theme.*
 import com.example.passcard.util.playPassCardClick
 
 enum class TabItem { HOME, SECURITY, CLOUD, SETTINGS }
+
+private data class TabDisplay(val label: String, val selected: ImageVector, val unselected: ImageVector)
 
 @Composable
 fun TabBar(
@@ -75,6 +80,28 @@ fun TabBar(
     val haptic = LocalHapticFeedback.current
     val view = LocalView.current
     val density = LocalDensity.current
+    val tabs = remember(isChinese) {
+        mapOf(
+            TabItem.HOME to TabDisplay(if (isChinese) "首页" else "Home", Icons.Filled.Home, Icons.Outlined.Home),
+            TabItem.SECURITY to TabDisplay(if (isChinese) "安全" else "Security", Icons.Filled.Shield, Icons.Outlined.Shield),
+            TabItem.CLOUD to TabDisplay(if (isChinese) "备份" else "Backup", Icons.Filled.Cloud, Icons.Outlined.Cloud),
+            TabItem.SETTINGS to TabDisplay(if (isChinese) "设置" else "Settings", Icons.Filled.Settings, Icons.Outlined.Settings)
+        )
+    }
+    val labelStyle = LocalTextStyle.current.copy(fontSize = 11.sp, lineHeight = 16.sp, fontWeight = FontWeight.W600)
+    val textMeasurer = rememberTextMeasurer()
+    val widestTab = remember(tabs, density, labelStyle, textMeasurer) {
+        tabs.values.maxOf { tab ->
+            val textWidth = textMeasurer.measure(AnnotatedString(tab.label), labelStyle, softWrap = false).size.width
+            maxOf(48.dp, with(density) { textWidth.toDp() } + 6.dp)
+        }
+    }
+    val addLabel = if (isChinese) "添加密码" else "Add password"
+    val addPassword = {
+        view.playPassCardClick()
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        onAddClick()
+    }
     val animateSelection = LocalInputModeManager.current.inputMode == InputMode.Touch
     val navigationDuration = if (animateSelection) MotionDuration.Navigation else 0
     val tabCoordinates = remember { mutableMapOf<TabItem, LayoutCoordinates>() }
@@ -100,180 +127,145 @@ fun TabBar(
         updateBounds()
     }
 
-    val barHeight = maxOf(70.dp, 50.dp + with(LocalDensity.current) { 16.sp.toDp() })
+    val labelHeight = with(density) { 16.sp.toDp() }
     val barElevation = if (themeColors.isDark) 12.dp else 8.dp
     val ambientShadowColor = Color.Black.copy(alpha = if (themeColors.isDark) 0.35f else 0.06f)
     val spotShadowColor = Color.Black.copy(alpha = if (themeColors.isDark) 0.45f else 0.1f)
     val topHighlightColor = if (themeColors.isDark) Color.White.copy(alpha = 0.08f) else Color.Transparent
 
-    Box(
-        modifier = modifier
-            .widthIn(max = 350.dp)
-            .fillMaxWidth()
-            .height(barHeight)
-            .shadow(
-                elevation = barElevation,
-                shape = RoundedCornerShape(35.dp),
-                ambientColor = ambientShadowColor,
-                spotColor = spotShadowColor
-            )
-            .clip(RoundedCornerShape(35.dp))
-            .background(themeColors.tabBarBackground)
-            .onGloballyPositioned { coordinates ->
-                barCoordinates = coordinates
-                updateBounds()
-            }
-            .drawBehind {
-                if (topHighlightColor.alpha > 0f) {
-                    drawLine(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                topHighlightColor,
-                                topHighlightColor,
-                                Color.Transparent
-                            )
-                        ),
-                        start = Offset(size.width * 0.15f, 0.5f),
-                        end = Offset(size.width * 0.85f, 0.5f),
-                        strokeWidth = 0.5f
-                    )
-                }
-            }
-    ) {
-        val selectedBounds = tabBounds[selectedTab]
-        val centerBounds = addBounds
-        if (selectedBounds != null && centerBounds != null) {
-            val capsuleOffset = animateOffsetAsState(
-                targetValue = selectedBounds.topLeft,
-                animationSpec = tween(navigationDuration, easing = MotionEasing.EnterExit),
-                label = "navigation_capsule"
-            )
-            // Clip only the indicator layer, keeping the add button outside selection motion.
-            Box(
-                Modifier.matchParentSize().drawWithCache {
-                    val indicatorClip = Path().apply {
-                        fillType = PathFillType.EvenOdd
-                        addRect(Rect(Offset.Zero, size))
-                        addRect(Rect(centerBounds.left, 0f, centerBounds.right, size.height))
-                    }
-                    onDrawWithContent { clipPath(indicatorClip) { this@onDrawWithContent.drawContent() } }
-                },
-                contentAlignment = AbsoluteAlignment.TopLeft
-            ) {
-                Box(
-                    Modifier
-                        .size(
-                            width = with(density) { selectedBounds.width.toDp() },
-                            height = with(density) { selectedBounds.height.toDp() }
-                        )
-                        .graphicsLayer {
-                            translationX = capsuleOffset.value.x
-                            translationY = capsuleOffset.value.y
-                        }
-                        .background(themeColors.primaryLight, RoundedCornerShape(20.dp))
-                )
-            }
+    BoxWithConstraints(modifier.widthIn(max = 350.dp).fillMaxWidth()) {
+        val twoRows = maxWidth < widestTab * 4 + 66.dp
+        val labelsBesideIcons = twoRows && (maxWidth - 66.dp) / 2 >= widestTab + 30.dp
+        val barHeight = when {
+            !twoRows -> maxOf(70.dp, 50.dp + labelHeight)
+            labelsBesideIcons -> maxOf(56.dp, 16.dp + labelHeight) * 2
+            else -> (38.dp + labelHeight) * 2
         }
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // 首页
-            IOSTabButton(
-                selected = selectedTab == TabItem.HOME,
-                onClick = {
-                    if (selectedTab != TabItem.HOME) {
-                        view.playPassCardClick()
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onTabSelected(TabItem.HOME)
-                    }
-                },
-                selectedIcon = Icons.Filled.Home,
-                unselectedIcon = Icons.Outlined.Home,
-                label = if (isChinese) "首页" else "Home",
-                activeColor = themeColors.tabActive,
-                inactiveColor = themeColors.tabInactive,
-                animateSelection = animateSelection,
-                onPositioned = { recordTabBounds(TabItem.HOME, it) },
-                modifier = Modifier.weight(1f)
-            )
-            // 安全
-            IOSTabButton(
-                selected = selectedTab == TabItem.SECURITY,
-                onClick = {
-                    if (selectedTab != TabItem.SECURITY) {
-                        view.playPassCardClick()
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onTabSelected(TabItem.SECURITY)
-                    }
-                },
-                selectedIcon = Icons.Filled.Shield,
-                unselectedIcon = Icons.Outlined.Shield,
-                label = if (isChinese) "安全" else "Security",
-                activeColor = themeColors.tabActive,
-                inactiveColor = themeColors.tabInactive,
-                animateSelection = animateSelection,
-                onPositioned = { recordTabBounds(TabItem.SECURITY, it) },
-                modifier = Modifier.weight(1f)
-            )
-
-            // 中间 + 按钮
+        val addButton: @Composable () -> Unit = {
             Box(Modifier.onGloballyPositioned { coordinates ->
                 addCoordinates = coordinates
                 updateBounds()
             }) {
-                IOSAddButton(
+                IOSAddButton(addPassword, themeColors, addLabel)
+            }
+        }
+        val tabButton: @Composable (TabItem, Modifier) -> Unit = { tab, tabModifier ->
+            val display = tabs.getValue(tab)
+            key(tab) {
+                IOSTabButton(
+                    selected = selectedTab == tab,
                     onClick = {
-                        view.playPassCardClick()
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onAddClick()
+                        if (selectedTab != tab) {
+                            view.playPassCardClick()
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onTabSelected(tab)
+                        }
                     },
-                    themeColors = themeColors,
-                    contentDescription = if (isChinese) "添加密码" else "Add password"
+                    selectedIcon = display.selected,
+                    unselectedIcon = display.unselected,
+                    label = display.label,
+                    labelStyle = labelStyle,
+                    activeColor = themeColors.tabActive,
+                    inactiveColor = themeColors.tabInactive,
+                    animateSelection = animateSelection,
+                    onPositioned = { recordTabBounds(tab, it) },
+                    modifier = tabModifier,
+                    compact = twoRows,
+                    labelBesideIcon = labelsBesideIcons
                 )
             }
-
-            // 加密
-            IOSTabButton(
-                selected = selectedTab == TabItem.CLOUD,
-                onClick = {
-                    if (selectedTab != TabItem.CLOUD) {
-                        view.playPassCardClick()
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onTabSelected(TabItem.CLOUD)
+        }
+        Box(
+            modifier = Modifier.fillMaxWidth()
+                .height(barHeight)
+                .shadow(
+                    elevation = barElevation,
+                    shape = RoundedCornerShape(35.dp),
+                    ambientColor = ambientShadowColor,
+                    spotColor = spotShadowColor
+                )
+                .clip(RoundedCornerShape(35.dp))
+                .background(themeColors.tabBarBackground)
+                .onGloballyPositioned { coordinates ->
+                    barCoordinates = coordinates
+                    updateBounds()
+                }
+                .drawBehind {
+                    if (topHighlightColor.alpha > 0f) {
+                        drawLine(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    topHighlightColor,
+                                    topHighlightColor,
+                                    Color.Transparent
+                                )
+                            ),
+                            start = Offset(size.width * 0.15f, 0.5f),
+                            end = Offset(size.width * 0.85f, 0.5f),
+                            strokeWidth = 0.5f
+                        )
                     }
-                },
-                selectedIcon = Icons.Filled.Cloud,
-                unselectedIcon = Icons.Outlined.Cloud,
-                label = if (isChinese) "备份" else "Backup",
-                activeColor = themeColors.tabActive,
-                inactiveColor = themeColors.tabInactive,
-                animateSelection = animateSelection,
-                onPositioned = { recordTabBounds(TabItem.CLOUD, it) },
-                modifier = Modifier.weight(1f)
-            )
-            // 设置
-            IOSTabButton(
-                selected = selectedTab == TabItem.SETTINGS,
-                onClick = {
-                    if (selectedTab != TabItem.SETTINGS) {
-                        view.playPassCardClick()
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onTabSelected(TabItem.SETTINGS)
+                }
+        ) {
+            val selectedBounds = tabBounds[selectedTab]
+            val centerBounds = addBounds
+            if (selectedBounds != null) {
+                val capsuleOffset = animateOffsetAsState(
+                    targetValue = selectedBounds.topLeft,
+                    animationSpec = tween(navigationDuration, easing = MotionEasing.EnterExit),
+                    label = "navigation_capsule"
+                )
+                // Clip only the indicator layer, keeping the add button outside selection motion.
+                Box(
+                    Modifier.matchParentSize().then(if (centerBounds == null) Modifier else Modifier.drawWithCache {
+                        val indicatorClip = Path().apply {
+                            fillType = PathFillType.EvenOdd
+                            addRect(Rect(Offset.Zero, size))
+                            addRect(Rect(centerBounds.left, 0f, centerBounds.right, size.height))
+                        }
+                        onDrawWithContent { clipPath(indicatorClip) { this@onDrawWithContent.drawContent() } }
+                    }),
+                    contentAlignment = AbsoluteAlignment.TopLeft
+                ) {
+                    Box(
+                        Modifier
+                            .size(
+                                width = with(density) { selectedBounds.width.toDp() },
+                                height = with(density) { selectedBounds.height.toDp() }
+                            )
+                            .graphicsLayer {
+                                translationX = capsuleOffset.value.x
+                                translationY = capsuleOffset.value.y
+                            }
+                            .background(themeColors.primaryLight, RoundedCornerShape(20.dp))
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (twoRows) {
+                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                        tabButton(TabItem.HOME, Modifier.weight(1f).fillMaxWidth())
+                        tabButton(TabItem.SECURITY, Modifier.weight(1f).fillMaxWidth())
                     }
-                },
-                selectedIcon = Icons.Filled.Settings,
-                unselectedIcon = Icons.Outlined.Settings,
-                label = if (isChinese) "设置" else "Settings",
-                activeColor = themeColors.tabActive,
-                inactiveColor = themeColors.tabInactive,
-                animateSelection = animateSelection,
-                onPositioned = { recordTabBounds(TabItem.SETTINGS, it) },
-                modifier = Modifier.weight(1f)
-            )
+                    addButton()
+                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                        tabButton(TabItem.CLOUD, Modifier.weight(1f).fillMaxWidth())
+                        tabButton(TabItem.SETTINGS, Modifier.weight(1f).fillMaxWidth())
+                    }
+                } else {
+                    tabButton(TabItem.HOME, Modifier.weight(1f))
+                    tabButton(TabItem.SECURITY, Modifier.weight(1f))
+                    addButton()
+                    tabButton(TabItem.CLOUD, Modifier.weight(1f))
+                    tabButton(TabItem.SETTINGS, Modifier.weight(1f))
+                }
+            }
         }
     }
 }
@@ -285,11 +277,14 @@ private fun IOSTabButton(
     selectedIcon: ImageVector,
     unselectedIcon: ImageVector,
     label: String,
+    labelStyle: TextStyle,
     activeColor: Color,
     inactiveColor: Color,
     animateSelection: Boolean,
     onPositioned: (LayoutCoordinates) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    labelBesideIcon: Boolean = false
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val tintColor = animateColorAsState(
@@ -304,7 +299,7 @@ private fun IOSTabButton(
     Column(
         modifier = modifier
             .fillMaxHeight()
-            .padding(vertical = 8.dp, horizontal = 2.dp)
+            .padding(vertical = if (compact) 4.dp else 8.dp, horizontal = 2.dp)
             .onGloballyPositioned(onPositioned)
             .clip(RoundedCornerShape(20.dp))
             .semantics { this.selected = selected }
@@ -332,22 +327,33 @@ private fun IOSTabButton(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(
-            imageVector = if (selected) selectedIcon else unselectedIcon,
-            contentDescription = null,
-            tint = Color.White,
-            modifier = Modifier.size(22.dp)
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = label,
-            fontSize = 11.sp,
-            lineHeight = 16.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            fontWeight = FontWeight.W600,
-            color = Color.White
-        )
+        val icon: @Composable () -> Unit = {
+            Icon(
+                imageVector = if (selected) selectedIcon else unselectedIcon,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        val title: @Composable () -> Unit = {
+            Text(
+                text = label,
+                style = labelStyle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = Color.White
+            )
+        }
+        if (labelBesideIcon) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                icon()
+                title()
+            }
+        } else {
+            icon()
+            Spacer(Modifier.height(4.dp))
+            title()
+        }
     }
 }
 

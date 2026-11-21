@@ -16,11 +16,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,7 +33,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudDone
@@ -51,7 +47,6 @@ import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -68,13 +63,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -108,13 +100,11 @@ import androidx.biometric.BiometricPrompt
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.platform.LocalLifecycleOwner
-import com.example.passcard.PassCardApp
 import com.example.passcard.crypto.BackupPasswordPolicy
 import com.example.passcard.data.AutomaticBackupKeyStore
 import com.example.passcard.data.BiometricKeyStore
-import com.example.passcard.data.CloudSyncSafety
 import com.example.passcard.data.CloudSyncSnapshot
-import com.example.passcard.data.SyncDirection
+import com.example.passcard.data.PasswordEntity
 import com.example.passcard.data.toPasswordEntity
 import com.example.passcard.data.toPasswordItem
 import com.example.passcard.sync.AutomaticBackupScheduler
@@ -122,8 +112,9 @@ import com.example.passcard.sync.CloudSyncRepository
 import com.example.passcard.sync.VaultBackupSummary
 import com.example.passcard.sync.VaultBackupSource
 import com.example.passcard.sync.CloudConditionalWriteCheckException
+import com.example.passcard.sync.CloudConnectionChangedException
+import com.example.passcard.sync.VaultMutationGate
 import com.example.passcard.sync.CloudWriteConflictException
-import com.example.passcard.sync.S3CloudStorage
 import com.example.passcard.ui.theme.ElevationLevel
 import com.example.passcard.ui.theme.MotionDuration
 import com.example.passcard.ui.theme.MotionEasing
@@ -139,101 +130,16 @@ import com.example.passcard.util.AuthHelper
 import com.example.passcard.util.AutoUploadFrequency
 import com.example.passcard.util.AutoUploadStatus
 import com.example.passcard.util.PreferencesManager
+import com.example.passcard.util.CloudConnection
 import com.example.passcard.util.SyncSecurityMode
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.example.passcard.ui.components.LoadingIndicator
 import kotlinx.coroutines.withContext
-
-private data class CloudConfiguration(
-    val securityMode: SyncSecurityMode,
-    val objectPrefix: String,
-    val endpoint: String,
-    val region: String,
-    val bucket: String,
-    val accessKey: String,
-    val secretKey: String,
-    val sessionToken: String,
-    val vaultRevision: Long = 0L
-)
-
-@Stable
-private class CloudConfigurationState(initiallyLoaded: Boolean) {
-    var loaded by mutableStateOf(initiallyLoaded)
-    var securityMode by mutableStateOf(SyncSecurityMode.MAXIMUM_SECURITY)
-    var objectPrefix by mutableStateOf("repasscard/")
-    var endpoint by mutableStateOf("")
-    var region by mutableStateOf("")
-    var bucket by mutableStateOf("")
-    var accessKey by mutableStateOf("")
-    var secretKey by mutableStateOf("")
-    var sessionToken by mutableStateOf("")
-
-    val isComplete: Boolean
-        get() = endpoint.isNotBlank() && bucket.isNotBlank() &&
-            accessKey.isNotBlank() && secretKey.isNotBlank()
-
-    val value: CloudConfiguration
-        get() = CloudConfiguration(
-            securityMode = securityMode,
-            objectPrefix = objectPrefix,
-            endpoint = endpoint,
-            region = region,
-            bucket = bucket,
-            accessKey = accessKey,
-            secretKey = secretKey,
-            sessionToken = sessionToken
-        )
-
-    fun load(value: CloudConfiguration) {
-        securityMode = value.securityMode
-        objectPrefix = value.objectPrefix
-        endpoint = value.endpoint
-        region = value.region
-        bucket = value.bucket
-        accessKey = value.accessKey
-        secretKey = value.secretKey
-        sessionToken = value.sessionToken
-        loaded = true
-    }
-}
-
-private enum class CloudOperationStage {
-    AUTHENTICATING,
-    CHECKING,
-    READING_LOCAL,
-    UPLOADING,
-    DOWNLOADING,
-    FINALIZING
-}
-
-private fun readCloudConfiguration(manager: PreferencesManager) = CloudConfiguration(
-    securityMode = manager.syncSecurityMode,
-    objectPrefix = manager.objectPrefix,
-    endpoint = manager.s3Endpoint,
-    region = manager.s3Region,
-    bucket = manager.s3Bucket,
-    accessKey = manager.s3AccessKey,
-    secretKey = manager.s3SecretKey,
-    sessionToken = manager.s3SessionToken,
-    vaultRevision = manager.vaultRevision
-)
-
-private fun persistCloudConfiguration(manager: PreferencesManager, value: CloudConfiguration) {
-    manager.syncSecurityMode = value.securityMode
-    manager.objectPrefix = value.objectPrefix
-    manager.s3Endpoint = value.endpoint
-    manager.s3Region = value.region
-    manager.s3Bucket = value.bucket
-    manager.s3AccessKey = value.accessKey
-    manager.s3SecretKey = value.secretKey
-    manager.s3SessionToken = value.sessionToken
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -245,31 +151,30 @@ fun CloudSyncContent(
     replaceVaultPasswords: suspend (List<PasswordItem>) -> Unit,
     loadAllPasswords: suspend () -> List<PasswordItem>,
     modifier: Modifier = Modifier,
-    scrollState: LazyListState = rememberLazyListState()
+    scrollState: LazyListState = rememberLazyListState(),
+    operationState: CloudOperationState? = null
 ) {
     val zh = currentLanguage == AppLanguage.CHINESE
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val applicationScope = (context.applicationContext as? PassCardApp)?.applicationScope
-
-    val configuration = remember(preferencesManager) {
-        CloudConfigurationState(initiallyLoaded = preferencesManager == null)
-    }
+    val session = operationState ?: remember(scope) { CloudOperationState(scope) }
+    var connectionLoaded by remember { mutableStateOf(false) }
+    var draft by remember { mutableStateOf(CloudConnection()) }
+    var activeConnection by remember { mutableStateOf<CloudConnection?>(null) }
+    var connectionError by remember { mutableStateOf<String?>(null) }
 
     var connectionExpanded by rememberSaveable { mutableStateOf(false) }
     var securityExpanded by rememberSaveable { mutableStateOf(false) }
     var detailsExpanded by rememberSaveable { mutableStateOf(false) }
 
-    var cloudRevision by remember { mutableStateOf<Long?>(null) }
-    var cloudItemCount by remember { mutableStateOf<Int?>(null) }
-    var cloudHasData by remember { mutableStateOf(false) }
-    var localRevision by remember { mutableLongStateOf(0L) }
-    var lastCheckedAt by remember { mutableLongStateOf(0L) }
-    var busy by remember { mutableStateOf(false) }
-    var stage by remember { mutableStateOf<CloudOperationStage?>(null) }
-    var statusText by remember { mutableStateOf("") }
-    var statusIsError by remember { mutableStateOf(false) }
-    var statusWarnings by remember { mutableStateOf(emptyList<String>()) }
+    var pageStage by remember { mutableStateOf<CloudOperationStage?>(null) }
+    fun isBusy() = session.stage != null || pageStage != null
+    val busy = isBusy()
+    val stage = session.stage ?: pageStage
+
+    var statusText by session.statusText
+    var statusIsError by session.statusIsError
+    var statusWarnings by session.statusWarnings
     var showHistory by remember { mutableStateOf(false) }
     var selectedHistoryBackup by remember { mutableStateOf<VaultBackupSummary?>(null) }
     val passwordDialogState = remember { BackupPasswordDialogState() }
@@ -290,68 +195,52 @@ fun CloudSyncContent(
     var autoUploadUsesBiometric by remember { mutableStateOf(false) }
     var autoUploadError by remember { mutableStateOf<String?>(null) }
 
-    val currentConfiguration = configuration.value
-    val latestConfiguration by rememberUpdatedState(currentConfiguration)
-    val useRealCloud = configuration.isComplete
-    val repo = remember(preferencesManager, currentConfiguration) {
-        preferencesManager?.let { manager ->
-            CloudSyncRepository(
-                context.applicationContext,
-                manager,
-                if (useRealCloud) S3CloudStorage(
-                    endpoint = currentConfiguration.endpoint,
-                    region = currentConfiguration.region,
-                    bucketName = currentConfiguration.bucket,
-                    accessKey = currentConfiguration.accessKey,
-                    secretKey = currentConfiguration.secretKey,
-                    sessionToken = currentConfiguration.sessionToken
-                ) else null
-            )
-        }
+    val useRealCloud = activeConnection != null
+    val repo = remember(preferencesManager, context.applicationContext, activeConnection) {
+        preferencesManager?.let { CloudSyncRepository(context.applicationContext, it, activeConnection) }
     }
+    val lastCheck = session.lastCheck
     val snapshot = CloudSyncSnapshot(
         localItemCount = localItemCount,
-        localVaultRevision = localRevision,
+        localVaultRevision = preferencesManager?.vaultRevision ?: 0L,
         localHasData = localItemCount > 0,
-        cloudItemCount = cloudItemCount,
-        cloudVaultRevision = cloudRevision,
-        cloudHasData = cloudHasData
+        cloudItemCount = lastCheck?.cloudItemCount,
+        cloudVaultRevision = lastCheck?.cloudVaultRevision,
+        cloudHasData = lastCheck?.cloudHasData ?: false
     )
-    val decision = CloudSyncSafety.decideInitialSync(snapshot)
 
     fun applySnapshot(value: CloudSyncSnapshot) {
-        cloudRevision = value.cloudVaultRevision
-        cloudItemCount = value.cloudItemCount
-        cloudHasData = value.cloudHasData
-        localRevision = value.localVaultRevision
-        lastCheckedAt = System.currentTimeMillis()
+        session.lastCheck = value
     }
 
     suspend fun fetchSnapshot(): Result<CloudSyncSnapshot> {
         val activeRepo = repo ?: return Result.failure(IllegalStateException(
             if (zh) "请先完成云端连接" else "Complete cloud connection first."
         ))
-        return runCatching { activeRepo.fetchCloudSnapshot(localItemCount) }
+        return try {
+            Result.success(activeRepo.fetchCloudSnapshot(localItemCount))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Result.failure(error)
+        }
     }
 
-    fun refreshSnapshot(showToast: Boolean = false) {
-        if (busy) return
+    fun refreshSnapshot() {
+        if (isBusy()) return
+        pageStage = CloudOperationStage.CHECKING
+        statusIsError = false
+        statusText = ""
+        statusWarnings = emptyList()
         scope.launch {
-            busy = true
-            stage = CloudOperationStage.CHECKING
-            statusIsError = false
-            val result = withContext(Dispatchers.IO) { fetchSnapshot() }
-            result.onSuccess {
-                applySnapshot(it)
-                statusText = if (zh) "云端状态已更新" else "Cloud status updated"
-                if (showToast) Toast.makeText(context, statusText, Toast.LENGTH_SHORT).show()
-            }.onFailure {
-                statusIsError = true
-                statusText = cloudOperationFailureMessage(it, zh)
-                if (showToast) Toast.makeText(context, statusText, Toast.LENGTH_LONG).show()
+            try {
+                fetchSnapshot().onSuccess(::applySnapshot).onFailure {
+                    statusIsError = true
+                    statusText = cloudOperationFailureMessage(it, zh)
+                }
+            } finally {
+                pageStage = null
             }
-            stage = null
-            busy = false
         }
     }
 
@@ -360,23 +249,20 @@ fun CloudSyncContent(
         val prompt = activePrompt
         activePrompt = null
         prompt?.cancelAuthentication()
-        if (stage == CloudOperationStage.AUTHENTICATING) {
-            stage = null
-            busy = false
+        if (pageStage == CloudOperationStage.AUTHENTICATING) {
+            pageStage = null
         }
     }
 
     fun authenticationFailed(message: String) {
-        stage = null
-        busy = false
+        pageStage = null
         if (passwordDialogState.visible) passwordDialogState.errorMessage = message
         if (autoUploadDialogVisible) autoUploadError = message
     }
 
     fun unlockBackupPassword(onReady: (String) -> Unit) {
         if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
-        busy = true
-        stage = CloudOperationStage.AUTHENTICATING
+        pageStage = CloudOperationStage.AUTHENTICATING
         val token = authentication.begin()
         scope.launch {
             val activity = context as? FragmentActivity
@@ -408,8 +294,7 @@ fun CloudSyncContent(
                             autoUploadUsesBiometric = false
                             authenticationFailed(if (zh) "无法解锁备份密码，请手动输入。" else "Unable to unlock the backup password. Enter it manually.")
                         } else {
-                            stage = null
-                            busy = false
+                            pageStage = null
                             onReady(password)
                         }
                     },
@@ -429,13 +314,11 @@ fun CloudSyncContent(
         if (!supportsBiometric || !authentication.isCurrent(operationToken) ||
             !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         val activity = context as? FragmentActivity ?: return
-        busy = true
-        stage = CloudOperationStage.AUTHENTICATING
+        pageStage = CloudOperationStage.AUTHENTICATING
         val token = authentication.begin()
         fun notSaved() {
             statusWarnings = statusWarnings + if (zh) "本次未启用指纹，下次仍可输入备份密码。" else "Biometrics were not enabled. You can enter the backup password next time."
-            busy = false
-            stage = null
+            pageStage = null
         }
         scope.launch {
             val cipher = withContext(Dispatchers.IO) { BiometricKeyStore.getEncryptionCipher() }
@@ -455,7 +338,7 @@ fun CloudSyncContent(
                         if (!authentication.claim(token)) return@authenticated
                         activePrompt = null
                         runCatching { BiometricKeyStore.wrapStringWithCipher(context, authenticated, password) }
-                            .onSuccess { hasSavedPassword = true; busy = false; stage = null }
+                            .onSuccess { hasSavedPassword = true; pageStage = null }
                             .onFailure { notSaved() }
                     },
                     onError = failed@ {
@@ -469,31 +352,25 @@ fun CloudSyncContent(
     }
 
     fun runSync(backupPassword: String) {
-        if (busy) return
+        if (isBusy()) return
+        val manager = preferencesManager ?: return
+        val activeRepo = repo ?: return
         val operationToken = authentication.version
         val targetBackup = selectedHistoryBackup
         val isUpload = passwordDialogState.isUpload
         val confirmEmptyOverwrite = passwordDialogState.confirmEmptyOverwrite
         val saveForBiometric = passwordDialogState.manualEntry && passwordDialogState.saveForBiometric && supportsBiometric
-        // Keep manually entered text for an in-dialog retry; backgrounding and dismissal still clear it.
-        // A biometric secret is passed directly to the operation and never placed in these fields.
-        if (!passwordDialogState.manualEntry) passwordDialogState.clearCredentials()
-        passwordDialogState.errorMessage = null
         statusWarnings = emptyList()
-        busy = true
-        scope.launch {
-            var completed = false
-            statusIsError = false
+        statusText = ""
+        statusIsError = false
+        var completed = false
+        val job = session.start(restore = !isUpload) { updateStage ->
             try {
-                val manager = preferencesManager ?: error(if (zh) "设置尚未就绪，请重试。" else "Settings are not ready. Try again.")
-                val activeRepo = repo ?: error(if (zh) "备份尚未就绪，请重试。" else "Backup is not ready. Try again.")
-                stage = CloudOperationStage.READING_LOCAL
                 val currentItems = if (isUpload) emptyList() else withContext(Dispatchers.IO) { loadAllPasswords() }
-                withContext(Dispatchers.IO) { persistCloudConfiguration(manager, currentConfiguration) }
                 val deviceId = manager.getOrCreateInstallationId()
                 val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
                 val entities = withContext(Dispatchers.Default) { currentItems.map { it.toPasswordEntity() } }
-                stage = if (isUpload) CloudOperationStage.UPLOADING else CloudOperationStage.DOWNLOADING
+                updateStage(if (isUpload) CloudOperationStage.UPLOADING else CloudOperationStage.DOWNLOADING)
                 if (isUpload) {
                     activeRepo.uploadEncryptedVault(
                         backupPassword = backupPassword, passwords = entities,
@@ -505,46 +382,48 @@ fun CloudSyncContent(
                         }
                     ).getOrThrow()
                 } else {
+                    val replace: suspend (List<PasswordEntity>) -> Unit = { restored ->
+                        replaceVaultPasswords(restored.map { it.toPasswordItem() })
+                    }
                     if (targetBackup != null) activeRepo.restoreBackup(
                         summary = targetBackup, backupPassword = backupPassword,
                         currentLocalPasswords = entities, deviceId = deviceId, deviceName = deviceName,
-                        replaceLocalVault = { restored -> replaceVaultPasswords(restored.map { it.toPasswordItem() }) }
+                        replaceLocalVault = replace
                     ).getOrThrow() else activeRepo.downloadAndRestoreVault(
                         backupPassword = backupPassword, currentLocalPasswords = entities,
-                        deviceId = deviceId, deviceName = deviceName,
-                        replaceLocalVault = { restored -> replaceVaultPasswords(restored.map { it.toPasswordItem() }) }
+                        deviceId = deviceId, deviceName = deviceName, replaceLocalVault = replace
                     ).getOrThrow()
+                    statusWarnings = activeRepo.lastRestoreWarnings
                 }
-                stage = CloudOperationStage.FINALIZING
-                if (useRealCloud && targetBackup == null) withContext(Dispatchers.IO) { fetchSnapshot() }.onSuccess(::applySnapshot)
-                localRevision = manager.vaultRevision
-                if (!isUpload) statusWarnings = activeRepo.lastRestoreWarnings
-                statusText = if (isUpload) {
-                    if (zh) "加密备份已上传" else "Encrypted backup uploaded"
-                } else if (targetBackup != null) {
-                    if (zh) "历史备份已恢复到本机，云端备份未更改" else "History restored on this device; cloud data is unchanged"
-                } else {
-                    if (zh) "云端备份已恢复" else "Cloud backup restored"
+                updateStage(CloudOperationStage.FINALIZING)
+                if (useRealCloud && targetBackup == null) {
+                    // The completed write or restore has its own persisted checkpoint.
+                    fetchSnapshot().onSuccess(::applySnapshot)
+                }
+                statusText = when {
+                    isUpload -> if (zh) "加密备份已上传" else "Encrypted backup uploaded"
+                    targetBackup != null -> if (zh) "历史备份已恢复到本机" else "History restored on this device"
+                    else -> if (zh) "云端备份已恢复" else "Cloud backup restored"
                 }
                 completed = true
-                passwordDialogState.finish()
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (error: Throwable) {
+            } catch (error: Exception) {
                 statusIsError = true
                 statusText = cloudOperationFailureMessage(error, zh)
-                passwordDialogState.errorMessage = statusText
-                Toast.makeText(context, statusText, Toast.LENGTH_LONG).show()
-            } finally {
-                stage = null
-                busy = false
             }
-            if (completed && saveForBiometric) savePasswordForBiometric(backupPassword, operationToken)
+        } ?: return
+        passwordDialogState.finish()
+        selectedHistoryBackup = null
+        // A follow-up biometric prompt belongs to the current screen.
+        if (saveForBiometric) scope.launch {
+            job.join()
+            if (completed) savePasswordForBiometric(backupPassword, operationToken)
         }
     }
 
     fun confirmSync() {
-        if (busy) return
+        if (isBusy()) return
         if (!passwordDialogState.manualEntry && hasSavedPassword) {
             unlockBackupPassword(::runSync)
         } else {
@@ -561,7 +440,7 @@ fun CloudSyncContent(
     }
 
     fun prepareSync(upload: Boolean) {
-        if (busy) return
+        if (isBusy()) return
         selectedHistoryBackup = null
         statusWarnings = emptyList()
         if (!useRealCloud) {
@@ -570,12 +449,12 @@ fun CloudSyncContent(
             statusText = if (zh) "请先完成云端连接" else "Complete cloud connection first."
             return
         }
+        pageStage = CloudOperationStage.CHECKING
+        statusIsError = false
+        statusText = ""
         scope.launch {
-            busy = true
-            stage = CloudOperationStage.CHECKING
-            statusIsError = false
             try {
-                withContext(Dispatchers.IO) { fetchSnapshot() }.onSuccess { latest ->
+                fetchSnapshot().onSuccess { latest ->
                     applySnapshot(latest)
                     if (!upload && !latest.cloudHasData) {
                         statusIsError = true
@@ -585,39 +464,37 @@ fun CloudSyncContent(
                     statusIsError = true
                     statusText = cloudOperationFailureMessage(it, zh)
                 }
-            } finally { stage = null; busy = false }
+            } finally { pageStage = null }
         }
     }
 
     fun testConnection() {
-        val activeRepo = repo ?: run {
-            connectionExpanded = true
-            statusIsError = true
-            statusText = if (zh) "请先填写完整连接信息" else "Complete the connection details first."
-            return
-        }
         val manager = preferencesManager ?: return
-        if (busy) return
+        val candidate = draft.normalized()
+        if (isBusy() || !candidate.isComplete) return
+        val candidateRepo = CloudSyncRepository(context.applicationContext, manager, candidate)
+        pageStage = CloudOperationStage.CHECKING
+        statusIsError = false
+        statusText = ""
+        statusWarnings = emptyList()
+        connectionError = null
+        // A recreated screen can load a connection saved just before the previous screen left.
+        session.lastCheck = null
         scope.launch {
-            busy = true
-            stage = CloudOperationStage.CHECKING
-            statusIsError = false
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    persistCloudConfiguration(manager, currentConfiguration)
-                    activeRepo.testConnection().getOrThrow()
-                }
-            }
-            result.onSuccess {
-                statusText = if (zh) "连接与上传保护验证通过" else "Connection and upload protection verified"
-                stage = null
-                busy = false
-                refreshSnapshot()
-            }.onFailure {
-                statusIsError = true
-                statusText = cloudOperationFailureMessage(it, zh)
-                stage = null
-                busy = false
+            try {
+                candidateRepo.verifyAndSaveConnection().getOrThrow()
+                activeConnection = candidate
+                draft = candidate
+                autoUploadFrequency = manager.autoUploadFrequency
+                connectionExpanded = false
+                scrollState.scrollToItem(0)
+                statusText = if (zh) "云端连接已验证并保存" else "Cloud connection verified and saved"
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                connectionError = cloudOperationFailureMessage(error, zh)
+            } finally {
+                pageStage = null
             }
         }
     }
@@ -630,28 +507,31 @@ fun CloudSyncContent(
     }
 
     fun authorizeAutomaticUpload(backupPassword: String) {
-        if (busy || !autoUploadConsent) return
+        if (isBusy() || !autoUploadConsent) return
         val manager = preferencesManager ?: return
         val activeRepo = repo ?: return
-        busy = true
         autoUploadError = null
-        stage = CloudOperationStage.CHECKING
+        pageStage = CloudOperationStage.CHECKING
         autoUploadPassword = ""
         scope.launch {
             try {
                 activeRepo.verifyBackupPassword(backupPassword).getOrThrow()
-                configuration.securityMode = SyncSecurityMode.CONVENIENCE
                 withContext(Dispatchers.IO) {
-                    persistCloudConfiguration(manager, currentConfiguration.copy(securityMode = SyncSecurityMode.CONVENIENCE))
-                    AutomaticBackupKeyStore.save(context, backupPassword)
-                    val previousFrequency = manager.autoUploadFrequency
-                    manager.autoUploadFrequency = pendingAutoUploadFrequency
-                    try {
-                        AutomaticBackupScheduler.reconcile(context, pendingAutoUploadFrequency, replace = true)
-                    } catch (error: Exception) {
-                        manager.autoUploadFrequency = previousFrequency
-                        if (previousFrequency == AutoUploadFrequency.OFF) AutomaticBackupKeyStore.clear(context)
-                        throw error
+                    VaultMutationGate.run {
+                        if (!manager.hasVerifiedCloudConnection || manager.readCloudConnection() != activeConnection) {
+                            throw CloudConnectionChangedException()
+                        }
+                        manager.syncSecurityMode = SyncSecurityMode.CONVENIENCE
+                        AutomaticBackupKeyStore.save(context, backupPassword)
+                        val previousFrequency = manager.autoUploadFrequency
+                        manager.autoUploadFrequency = pendingAutoUploadFrequency
+                        try {
+                            AutomaticBackupScheduler.reconcile(context, pendingAutoUploadFrequency, replace = true)
+                        } catch (error: Exception) {
+                            manager.autoUploadFrequency = previousFrequency
+                            if (previousFrequency == AutoUploadFrequency.OFF) AutomaticBackupKeyStore.clear(context)
+                            throw error
+                        }
                     }
                 }
                 autoUploadFrequency = pendingAutoUploadFrequency
@@ -664,7 +544,7 @@ fun CloudSyncContent(
                 throw cancelled
             } catch (error: Throwable) {
                 autoUploadError = cloudOperationFailureMessage(error, zh)
-            } finally { busy = false; stage = null }
+            } finally { pageStage = null }
         }
     }
 
@@ -715,26 +595,11 @@ fun CloudSyncContent(
 
     LaunchedEffect(preferencesManager) {
         val manager = preferencesManager ?: return@LaunchedEffect
-        val value = withContext(Dispatchers.IO) { readCloudConfiguration(manager) }
-        configuration.load(value)
-        localRevision = value.vaultRevision
-        autoUploadFrequency = manager.autoUploadFrequency
-    }
-
-    LaunchedEffect(configuration.loaded, currentConfiguration) {
-        val manager = preferencesManager ?: return@LaunchedEffect
-        if (!configuration.loaded) return@LaunchedEffect
-        delay(350)
-        withContext(Dispatchers.IO) { runCatching { persistCloudConfiguration(manager, currentConfiguration) } }
-    }
-
-    DisposableEffect(preferencesManager, configuration.loaded, applicationScope) {
-        val manager = preferencesManager
-        onDispose {
-            if (manager != null && configuration.loaded) {
-                applicationScope?.launch { runCatching { persistCloudConfiguration(manager, latestConfiguration) } }
-            }
-        }
+        val value = withContext(Dispatchers.IO) { manager.readCloudConnection() }
+        draft = value
+        activeConnection = value.takeIf { it.isComplete && manager.hasVerifiedCloudConnection }
+        autoUploadFrequency = manager.autoUploadFrequency.takeIf { activeConnection != null } ?: AutoUploadFrequency.OFF
+        connectionLoaded = true
     }
 
     if (preferencesManager == null) {
@@ -742,6 +607,15 @@ fun CloudSyncContent(
             Text(if (zh) "偏好设置尚未就绪" else "Preferences are not ready.")
         }
         return
+    }
+
+    val overviewAction = cloudOverviewAction(useRealCloud, snapshot.takeIf { lastCheck != null },
+        preferencesManager.lastSyncedCloudVaultRevision)
+
+    fun openConnection() {
+        connectionExpanded = true
+        val connectionIndex = if (isBusy() || statusText.isNotBlank()) 3 else 2
+        scope.launch { scrollState.animateScrollToItem(connectionIndex) }
     }
 
     LazyColumn(
@@ -757,21 +631,21 @@ fun CloudSyncContent(
             CloudOverviewCard(
                 zh = zh,
                 themeColors = themeColors,
-                configured = useRealCloud,
+                action = overviewAction,
                 localItemCount = localItemCount,
-                cloudItemCount = cloudItemCount,
-                lastCheckedAt = lastCheckedAt,
-                onRefresh = { refreshSnapshot(showToast = true) },
-                refreshEnabled = useRealCloud && !busy
-            )
-        }
-        item(key = "actions", contentType = "actions") {
-            CloudPrimaryActions(
-                zh = zh,
-                themeColors = themeColors,
-                enabled = !busy,
-                onUpload = { prepareSync(upload = true) },
-                onDownload = { prepareSync(upload = false) }
+                cloudItemCount = snapshot.cloudItemCount,
+                hasChecked = lastCheck != null,
+                lastLocalSyncAt = preferencesManager.lastLocalSyncAt,
+                busy = busy || !connectionLoaded,
+                onRefresh = ::refreshSnapshot,
+                onHistory = { showHistory = true },
+                onPrimaryAction = {
+                    when (overviewAction) {
+                        CloudOverviewAction.CONFIGURE -> openConnection()
+                        CloudOverviewAction.CHECK -> refreshSnapshot()
+                        CloudOverviewAction.REVIEW_CLOUD, CloudOverviewAction.HISTORY -> showHistory = true
+                    }
+                }
             )
         }
         if (busy || statusText.isNotBlank()) {
@@ -787,21 +661,13 @@ fun CloudSyncContent(
                 )
             }
         }
-        item(key = "history", contentType = "history") {
-            OutlinedButton(onClick = { showHistory = true }, enabled = !busy && repo != null,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Icon(Icons.Outlined.History, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(if (zh) "查看历史备份" else "View backup history")
-            }
-        }
         item(key = "connection", contentType = "disclosure") {
             CloudDisclosureCard(
                 zh = zh,
                 title = if (zh) "云端连接" else "Cloud Connection",
                 summary = when {
-                    !configuration.loaded -> if (zh) "正在读取配置" else "Loading settings"
-                    useRealCloud -> if (zh) "已配置 · ${configuration.bucket.trim()}" else "Configured · ${configuration.bucket.trim()}"
+                    !connectionLoaded -> if (zh) "正在读取配置" else "Loading settings"
+                    activeConnection != null -> if (zh) "已验证 · ${activeConnection?.bucket.orEmpty()}" else "Verified · ${activeConnection?.bucket.orEmpty()}"
                     else -> if (zh) "需要完成设置" else "Setup required"
                 },
                 icon = Icons.Outlined.CloudDone,
@@ -814,30 +680,28 @@ fun CloudSyncContent(
                     zh = zh,
                     themeColors = themeColors,
                     busy = busy || !contentEnabled,
-                    endpoint = configuration.endpoint,
-                    onEndpointChange = { configuration.endpoint = it },
-                    region = configuration.region,
-                    onRegionChange = { configuration.region = it },
-                    bucket = configuration.bucket,
-                    onBucketChange = { configuration.bucket = it },
-                    accessKey = configuration.accessKey,
-                    onAccessKeyChange = { configuration.accessKey = it },
-                    secretKey = configuration.secretKey,
-                    onSecretKeyChange = { configuration.secretKey = it },
-                    sessionToken = configuration.sessionToken,
-                    onSessionTokenChange = { configuration.sessionToken = it },
-                    objectPrefix = configuration.objectPrefix,
-                    onObjectPrefixChange = { configuration.objectPrefix = it },
+                    endpoint = draft.endpoint,
+                    onEndpointChange = { draft = draft.copy(endpoint = it); connectionError = null },
+                    region = draft.region,
+                    onRegionChange = { draft = draft.copy(region = it); connectionError = null },
+                    bucket = draft.bucket,
+                    onBucketChange = { draft = draft.copy(bucket = it); connectionError = null },
+                    accessKey = draft.accessKey,
+                    onAccessKeyChange = { draft = draft.copy(accessKey = it); connectionError = null },
+                    secretKey = draft.secretKey,
+                    onSecretKeyChange = { draft = draft.copy(secretKey = it); connectionError = null },
+                    sessionToken = draft.sessionToken,
+                    onSessionTokenChange = { draft = draft.copy(sessionToken = it); connectionError = null },
+                    objectPrefix = draft.objectPrefix,
+                    onObjectPrefixChange = { draft = draft.copy(objectPrefix = it); connectionError = null },
                     onUseTencentDefaults = {
-                        val nextRegion = configuration.region.ifBlank { "ap-guangzhou" }
-                        configuration.region = nextRegion
-                        configuration.endpoint = "cos.$nextRegion.myqcloud.com"
-                        configuration.objectPrefix = normalizePrefixInput(
-                            configuration.objectPrefix.ifBlank { "repasscard/" }
-                        )
+                        val nextRegion = draft.region.ifBlank { "ap-guangzhou" }
+                        draft = draft.copy(region = nextRegion, endpoint = "cos.$nextRegion.myqcloud.com")
+                        connectionError = null
                     },
                     onTestConnection = ::testConnection,
-                    canTest = useRealCloud
+                    canTest = connectionLoaded && draft.isComplete,
+                    connectionError = connectionError
                 )
             }
         }
@@ -881,35 +745,37 @@ fun CloudSyncContent(
                 )
             }
         }
-        item(key = "details", contentType = "disclosure") {
-            CloudDisclosureCard(
-                zh = zh,
-                title = if (zh) "同步详情" else "Sync Details",
-                summary = if (lastCheckedAt > 0) {
-                    if (zh) "上次检查 ${formatTime(lastCheckedAt)}" else "Checked ${formatTime(lastCheckedAt)}"
-                } else {
-                    if (autoUploadFrequency == AutoUploadFrequency.OFF) {
-                        if (zh) "按需检查，自动上传已关闭" else "On-demand checks; automatic upload is off"
-                    } else {
-                        if (zh) "自动上传：${autoUploadFrequencyLabel(autoUploadFrequency, true)}" else
-                            "Automatic upload: ${autoUploadFrequencyLabel(autoUploadFrequency, false)}"
-                    }
-                },
-                icon = Icons.Outlined.Info,
-                accent = themeColors.warning,
-                expanded = detailsExpanded,
-                onToggle = { detailsExpanded = !detailsExpanded },
-                themeColors = themeColors
-            ) { _ ->
-                CloudSyncDetails(
+        if (useRealCloud) {
+            item(key = "details", contentType = "disclosure") {
+                CloudDisclosureCard(
                     zh = zh,
-                    themeColors = themeColors,
-                    snapshot = snapshot,
-                    decision = decision.direction,
-                    localRevision = localRevision,
-                    cloudRevision = cloudRevision,
-                    lastLocalSyncAt = preferencesManager.lastLocalSyncAt
-                )
+                    title = if (zh) "手动备份操作" else "Manual backup actions",
+                    summary = if (zh) "上传或恢复最新版本" else "Upload or restore the latest version",
+                    icon = Icons.Outlined.Info,
+                    accent = themeColors.primary,
+                    expanded = detailsExpanded,
+                    onToggle = { detailsExpanded = !detailsExpanded },
+                    themeColors = themeColors
+                ) { contentEnabled ->
+                    OutlinedButton(
+                        onClick = { prepareSync(upload = true) },
+                        enabled = contentEnabled && !busy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Outlined.CloudUpload, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (zh) "上传备份" else "Upload backup")
+                    }
+                    OutlinedButton(
+                        onClick = { prepareSync(upload = false) },
+                        enabled = contentEnabled && !busy && (lastCheck == null || snapshot.cloudHasData),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Outlined.CloudDownload, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (zh) "恢复当前云端版本" else "Restore current cloud version")
+                    }
+                }
             }
         }
         item(key = "footer", contentType = "footer") {
@@ -1115,12 +981,15 @@ private fun CloudHeader(zh: Boolean, themeColors: ThemeColors) {
 private fun CloudOverviewCard(
     zh: Boolean,
     themeColors: ThemeColors,
-    configured: Boolean,
+    action: CloudOverviewAction,
     localItemCount: Int,
     cloudItemCount: Int?,
-    lastCheckedAt: Long,
+    hasChecked: Boolean,
+    lastLocalSyncAt: Long,
+    busy: Boolean,
     onRefresh: () -> Unit,
-    refreshEnabled: Boolean
+    onHistory: () -> Unit,
+    onPrimaryAction: () -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth().softShadow(themeColors, RoundedCornerShape(Radius24), ElevationLevel.Card),
@@ -1138,7 +1007,7 @@ private fun CloudOverviewCard(
                 Spacer(Modifier.width(Spacing12))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        if (configured) {
+                        if (action != CloudOverviewAction.CONFIGURE) {
                             if (zh) "保险库已准备好" else "Vault ready"
                         } else {
                             if (zh) "完成云端连接" else "Connect your cloud"
@@ -1147,7 +1016,7 @@ private fun CloudOverviewCard(
                         color = themeColors.onBackground
                     )
                     Text(
-                        if (configured) {
+                        if (action != CloudOverviewAction.CONFIGURE) {
                             if (zh) "备份密码不会发送到云端" else "Your backup password is never sent to the cloud"
                         } else {
                             if (zh) "凭据由 Android Keystore 保护" else "Credentials are protected by Android Keystore"
@@ -1156,8 +1025,10 @@ private fun CloudOverviewCard(
                         color = themeColors.onSurfaceVariant
                     )
                 }
-                IconButton(onClick = onRefresh, enabled = refreshEnabled) {
-                    Icon(Icons.Outlined.Refresh, if (zh) "刷新" else "Refresh", tint = if (refreshEnabled) themeColors.primary else themeColors.muted)
+                if (hasChecked && action != CloudOverviewAction.CONFIGURE) {
+                    IconButton(onClick = onRefresh, enabled = !busy) {
+                        Icon(Icons.Outlined.Refresh, if (zh) "重新检查备份" else "Check backup again")
+                    }
                 }
             }
             HorizontalDivider(color = themeColors.border)
@@ -1170,7 +1041,7 @@ private fun CloudOverviewCard(
                 )
                 CloudMetric(
                     value = cloudItemCount?.toString() ?: "—",
-                    label = if (lastCheckedAt > 0) {
+                    label = if (hasChecked) {
                         if (zh) "云端项目" else "Cloud items"
                     } else {
                         if (zh) "尚未检查" else "Not checked"
@@ -1178,6 +1049,28 @@ private fun CloudOverviewCard(
                     themeColors = themeColors,
                     modifier = Modifier.weight(1f)
                 )
+            }
+            Text(
+                if (lastLocalSyncAt > 0) {
+                    if (zh) "上次成功同步 ${formatTime(lastLocalSyncAt)}" else "Last successful sync ${formatTime(lastLocalSyncAt)}"
+                } else {
+                    if (zh) "尚未成功同步" else "No successful sync yet"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = themeColors.onSurfaceVariant
+            )
+            Button(onClick = onPrimaryAction, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text(when (action) {
+                    CloudOverviewAction.CONFIGURE -> if (zh) "配置云端" else "Configure cloud"
+                    CloudOverviewAction.CHECK -> if (zh) "检查备份" else "Check backup"
+                    CloudOverviewAction.REVIEW_CLOUD -> if (zh) "查看云端版本" else "View cloud versions"
+                    CloudOverviewAction.HISTORY -> if (zh) "查看历史备份" else "View backup history"
+                })
+            }
+            if (action == CloudOverviewAction.CONFIGURE || action == CloudOverviewAction.CHECK) {
+                TextButton(onClick = onHistory, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (zh) "查看历史备份" else "View backup history")
+                }
             }
         }
     }
@@ -1188,48 +1081,6 @@ private fun CloudMetric(value: String, label: String, themeColors: ThemeColors, 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(value, style = MaterialTheme.typography.headlineMedium, color = themeColors.onBackground)
         Text(label, style = MaterialTheme.typography.bodySmall, color = themeColors.onSurfaceVariant)
-    }
-}
-
-@Composable
-@OptIn(ExperimentalLayoutApi::class)
-private fun CloudPrimaryActions(
-    zh: Boolean,
-    themeColors: ThemeColors,
-    enabled: Boolean,
-    onUpload: () -> Unit,
-    onDownload: () -> Unit
-) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val singleColumn = maxWidth < 320.dp * LocalDensity.current.fontScale
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(Spacing12),
-            verticalArrangement = Arrangement.spacedBy(Spacing12),
-            maxItemsInEachRow = if (singleColumn) 1 else 2
-        ) {
-            Button(
-                onClick = onUpload,
-                enabled = enabled,
-                modifier = Modifier.weight(1f).heightIn(min = 54.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = themeColors.primary)
-            ) {
-                Icon(Icons.Outlined.CloudUpload, null)
-                Spacer(Modifier.width(8.dp))
-                Text(if (zh) "上传备份" else "Upload")
-            }
-            OutlinedButton(
-                onClick = onDownload,
-                enabled = enabled,
-                modifier = Modifier.weight(1f).heightIn(min = 54.dp),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Icon(Icons.Outlined.CloudDownload, null)
-                Spacer(Modifier.width(8.dp))
-                Text(if (zh) "恢复" else "Restore")
-            }
-        }
     }
 }
 
@@ -1410,7 +1261,8 @@ private fun CloudConnectionEditor(
     onObjectPrefixChange: (String) -> Unit,
     onUseTencentDefaults: () -> Unit,
     onTestConnection: () -> Unit,
-    canTest: Boolean
+    canTest: Boolean,
+    connectionError: String?
 ) {
     Text(
         if (zh) "仅在需要上传或恢复时使用这些凭据。敏感字段会加密保存在本机。" else
@@ -1424,13 +1276,8 @@ private fun CloudConnectionEditor(
         style = MaterialTheme.typography.bodySmall,
         color = themeColors.onSurfaceVariant
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = onUseTencentDefaults, enabled = !busy) {
-            Text(if (zh) "腾讯 COS 默认值" else "Tencent COS defaults")
-        }
-        TextButton(onClick = onTestConnection, enabled = !busy && canTest) {
-            Text(if (zh) "测试连接" else "Test connection")
-        }
+    TextButton(onClick = onUseTencentDefaults, enabled = !busy) {
+        Text(if (zh) "腾讯 COS 默认值" else "Tencent COS defaults")
     }
     OutlinedTextField(endpoint, onEndpointChange, Modifier.fillMaxWidth(), label = { Text("Endpoint") }, singleLine = true, enabled = !busy)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1473,6 +1320,13 @@ private fun CloudConnectionEditor(
         singleLine = true,
         enabled = !busy
     )
+    if (connectionError != null) {
+        Text(connectionError, color = themeColors.error, style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    }
+    Button(onClick = onTestConnection, enabled = !busy && canTest, modifier = Modifier.fillMaxWidth()) {
+        Text(if (zh) "测试并保存" else "Test and save")
+    }
 }
 
 @Composable
@@ -1565,39 +1419,6 @@ private fun autoUploadFrequencyLabel(frequency: AutoUploadFrequency, zh: Boolean
     AutoUploadFrequency.MONTHLY -> if (zh) "每月" else "Monthly"
 }
 
-@Composable
-private fun CloudSyncDetails(
-    zh: Boolean,
-    themeColors: ThemeColors,
-    snapshot: CloudSyncSnapshot,
-    decision: SyncDirection,
-    localRevision: Long,
-    cloudRevision: Long?,
-    lastLocalSyncAt: Long
-) {
-    val recommendation = when (decision) {
-        SyncDirection.DOWNLOAD_CLOUD -> if (zh) "建议先恢复云端备份" else "Restore the cloud backup first"
-        SyncDirection.UPLOAD_LOCAL -> if (zh) "可以上传本地备份" else "Your local vault is ready to upload"
-        SyncDirection.CONFLICT -> if (zh) "操作前会重新检查双方状态" else "Both sides are checked before each operation"
-        SyncDirection.REQUIRES_CONFIRMATION -> if (zh) "继续前需要额外确认" else "Extra confirmation is required"
-    }
-    Text(recommendation, style = MaterialTheme.typography.bodyMedium, color = themeColors.onBackground)
-    Text(
-        if (zh) {
-            "本地 ${snapshot.localItemCount} 项 · 修订 $localRevision\n云端 ${snapshot.cloudItemCount ?: "—"} 项 · 修订 ${cloudRevision ?: "—"}"
-        } else {
-            "Local ${snapshot.localItemCount} items · revision $localRevision\nCloud ${snapshot.cloudItemCount ?: "—"} items · revision ${cloudRevision ?: "—"}"
-        },
-        style = MaterialTheme.typography.bodySmall,
-        color = themeColors.onSurfaceVariant
-    )
-    Text(
-        if (zh) "最近成功同步：${formatTime(lastLocalSyncAt)}" else "Last successful sync: ${formatTime(lastLocalSyncAt)}",
-        style = MaterialTheme.typography.bodySmall,
-        color = themeColors.muted
-    )
-}
-
 private fun stageLabel(stage: CloudOperationStage?, zh: Boolean): String = when (stage) {
     CloudOperationStage.AUTHENTICATING -> if (zh) "等待指纹确认…" else "Waiting for biometric confirmation…"
     CloudOperationStage.CHECKING -> if (zh) "正在安全检查云端状态…" else "Checking cloud status…"
@@ -1614,6 +1435,8 @@ private fun cloudOperationFailureMessage(error: Throwable, zh: Boolean): String 
     } else {
         "The cloud backup changed, so upload was stopped. Keep your local records safe before comparing or restoring the cloud backup."
     }
+    is CloudConnectionChangedException -> if (zh) "云端连接已更改，请重新检查后重试。"
+        else "The cloud connection changed. Check it and try again."
     is CloudConditionalWriteCheckException -> if (zh) error.detail else error.detailEnglish
     is javax.crypto.BadPaddingException -> if (zh) {
         "备份密码不正确，或备份内容已损坏。请检查密码后重试。"
@@ -1622,12 +1445,6 @@ private fun cloudOperationFailureMessage(error: Throwable, zh: Boolean): String 
     }
     else -> error.message?.takeIf { it.isNotBlank() }
         ?: if (zh) "云端操作失败，请检查连接后重试。" else "Cloud operation failed. Check the connection and try again."
-}
-
-private fun normalizePrefixInput(value: String): String {
-    val trimmed = value.trim().trimStart('/')
-    if (trimmed.isBlank()) return ""
-    return if (trimmed.endsWith('/')) trimmed else "$trimmed/"
 }
 
 private fun formatTime(value: Long): String {

@@ -1,6 +1,6 @@
 package com.example.passcard.ui.components
 
-import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -65,9 +65,9 @@ fun PasswordListItem(
     iconValue: String = "",
     copyContentDescription: String = "Copy password",
     copiedToastMessage: String = "Password copied",
+    copyFailedMessage: String = "Could not copy",
     onClick: () -> Unit = {}
 ) {
-    val context = LocalContext.current
     val view = LocalView.current
     val themeColors = rememberThemeColors()
     val interactionSource = remember { MutableInteractionSource() }
@@ -118,28 +118,31 @@ fun PasswordListItem(
         Spacer(modifier = Modifier.width(Spacing12))
 
         CopyPasswordButton(
+            text = password,
             themeColors = themeColors,
             contentDescription = copyContentDescription,
             copiedContentDescription = copiedToastMessage,
-            enabled = password.isNotEmpty(),
-            onClick = { copyToClipboard(context, password) }
+            failureMessage = copyFailedMessage
         )
     }
 }
 
 @Composable
-private fun CopyPasswordButton(
+internal fun CopyPasswordButton(
+    text: String,
     themeColors: ThemeColors,
     contentDescription: String,
     copiedContentDescription: String,
-    enabled: Boolean,
-    onClick: () -> Unit
+    failureMessage: String,
+    enabled: Boolean = true
 ) {
-    var copyCount by remember { mutableIntStateOf(0) }
+    val context = LocalContext.current
+    val canCopy = enabled && text.isNotEmpty()
+    var copyCount by remember(text) { mutableIntStateOf(0) }
     val copied = copyCount != 0
     val haptic = LocalHapticFeedback.current
 
-    LaunchedEffect(copyCount) {
+    LaunchedEffect(text, copyCount) {
         if (copied) {
             delay(COPY_FEEDBACK_DURATION_MS)
             copyCount = 0
@@ -148,11 +151,19 @@ private fun CopyPasswordButton(
 
     PressableScale(
         onClick = {
-            onClick()
-            copyCount++
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            val success = try {
+                ClipboardHelper.copyToClipboard(context, text, showToast = false)
+                true
+            } catch (_: Exception) {
+                Toast.makeText(context, failureMessage, Toast.LENGTH_SHORT).show()
+                false
+            }
+            if (success) {
+                copyCount++
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
         },
-        enabled = enabled,
+        enabled = canCopy,
         modifier = Modifier.semantics { if (copied) stateDescription = copiedContentDescription },
         pressScale = MotionScale.Pressed
     ) {
@@ -165,16 +176,12 @@ private fun CopyPasswordButton(
         ) {
             Icon(
                 imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                contentDescription = if (copied) copiedContentDescription else contentDescription,
-                tint = if (!enabled) themeColors.muted else if (copied) themeColors.success else themeColors.onSurfaceVariant,
+                contentDescription = contentDescription,
+                tint = if (!canCopy) themeColors.muted else if (copied) themeColors.success else themeColors.onSurfaceVariant,
                 modifier = Modifier.size(19.dp)
             )
         }
     }
-}
-
-private fun copyToClipboard(context: Context, text: String) {
-    ClipboardHelper.copyToClipboard(context, text, label = "Password", showToast = false)
 }
 
 private const val COPY_FEEDBACK_DURATION_MS = 1_200L

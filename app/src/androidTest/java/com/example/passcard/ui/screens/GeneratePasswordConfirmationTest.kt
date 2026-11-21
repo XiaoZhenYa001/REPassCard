@@ -6,6 +6,7 @@ import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -13,7 +14,6 @@ import com.example.passcard.ui.theme.PassCardTheme
 import com.example.passcard.util.RandomPasswordSpec
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,41 +27,46 @@ class GeneratePasswordConfirmationTest {
     private val original = "synthetic-original"
     private val existing = PasswordItem(id = "test", name = "Example", username = "", password = original)
 
-    @Test fun emptyNewPasswordGeneratesWithoutConfirmation() {
-        withScreen(null) { saved ->
+    @Test fun emptyNewPasswordIsFilledOnlyWhenCandidateIsUsed() {
+        withScreen(null) { saved, _ ->
             click("Generate Password")
-            assertFalse("An empty password must not open confirmation", hasText("Replace current password?"))
+            waitFor { hasText("Password preview") && hasText(generated) }
+            click("Generate another")
+            waitFor { hasText("Password preview") && hasText(generated) }
+            assertEquals(null, saved.get())
+            click("Use this password")
+            waitFor { !hasText("Password preview") }
             saveAndAssert(saved, generated)
         }
     }
 
     @Test fun editingCancelAndBackPreserveOriginalPassword() {
-        withScreen(existing) { saved ->
+        withScreen(existing) { saved, _ ->
             click("Generate Password")
-            waitFor { hasText("Replace current password?") }
+            waitFor { hasText("Password preview") }
             click("Cancel")
-            waitFor { !hasText("Replace current password?") }
+            waitFor { !hasText("Password preview") }
             click("Generate Password")
-            waitFor { hasText("Replace current password?") }
+            waitFor { hasText("Password preview") }
             InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-            waitFor { !hasText("Replace current password?") }
+            waitFor { !hasText("Password preview") }
             saveAndAssert(saved, original)
         }
     }
 
-    @Test fun editingConfirmationReplacesPasswordOnlyAfterConfirming() {
-        withScreen(existing) { saved ->
+    @Test fun editingUsesTheCandidateOnlyAfterConfirming() {
+        withScreen(existing) { saved, _ ->
             click("Generate Password")
-            waitFor { hasText("Replace current password?") }
+            waitFor { hasText("Password preview") }
             assertEquals(null, saved.get())
-            click("Generate and replace")
-            waitFor { !hasText("Replace current password?") }
+            click("Use this password")
+            waitFor { !hasText("Password preview") }
             saveAndAssert(saved, generated)
         }
     }
 
     @Test fun newManuallyEnteredPasswordIsProtected() {
-        withScreen(null) { saved ->
+        withScreen(null) { saved, _ ->
             waitFor { withNode({ it.isPassword && it.isEditable }) { node ->
                 val args = Bundle().apply {
                     putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, original)
@@ -69,14 +74,28 @@ class GeneratePasswordConfirmationTest {
                 node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
             } }
             click("Generate Password")
-            waitFor { hasText("Replace current password?") }
+            waitFor { hasText("Password preview") }
             click("Cancel")
-            waitFor { !hasText("Replace current password?") }
+            waitFor { !hasText("Password preview") }
             saveAndAssert(saved, original)
         }
     }
 
-    private fun withScreen(item: PasswordItem?, block: (AtomicReference<PasswordItem?>) -> Unit) {
+    @Test fun leavingTheForegroundMasksPasswordWithoutDiscardingTheDraft() {
+        withScreen(existing) { saved, scenario ->
+            click("Show password")
+            waitFor { withNode({ it.contentDescription?.toString() == "Hide password" }) { true } }
+            scenario.moveToState(Lifecycle.State.CREATED)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            waitFor { withNode({ it.contentDescription?.toString() == "Show password" }) { true } }
+            saveAndAssert(saved, original)
+        }
+    }
+
+    private fun withScreen(
+        item: PasswordItem?,
+        block: (AtomicReference<PasswordItem?>, ActivityScenario<ComponentActivity>) -> Unit
+    ) {
         val saved = AtomicReference<PasswordItem?>()
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
@@ -88,7 +107,7 @@ class GeneratePasswordConfirmationTest {
                 }
             }
             waitFor { hasText("Save") }
-            block(saved)
+            block(saved, scenario)
         }
     }
 
@@ -101,7 +120,7 @@ class GeneratePasswordConfirmationTest {
     private fun click(text: String) {
         waitFor {
             var clicked = false
-            val found = withNode({ it.text?.toString() == text }) { node ->
+            val found = withNode({ it.text?.toString() == text || it.contentDescription?.toString() == text }) { node ->
                 if (!node.isVisibleToUser) {
                     node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
                     false

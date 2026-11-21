@@ -23,15 +23,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
+import com.example.passcard.ui.components.OnCredentialSurfacePaused
 import com.example.passcard.ui.components.PasswordIcon
 import com.example.passcard.ui.theme.LocalThemeColors
 import com.example.passcard.util.ImportIssue
@@ -53,7 +51,8 @@ fun ImportPreviewScreen(
     onPrimaryReceiptAction: () -> Unit,
     onSecondaryReceiptAction: () -> Unit,
     modifier: Modifier = Modifier,
-    isBusy: Boolean = false
+    isBusy: Boolean = false,
+    importFinished: Boolean = false
 ) {
     val colors = LocalThemeColors.current
     val isZh = currentLanguage == AppLanguage.CHINESE
@@ -71,15 +70,7 @@ fun ImportPreviewScreen(
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var receiptClosing by remember(receipt) { mutableStateOf(false) }
-    val lifecycleOwner = LocalLifecycleOwner.current
-
-    DisposableEffect(lifecycleOwner, entries) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) revealedIds = emptySet()
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
+    OnCredentialSurfacePaused { revealedIds = emptySet() }
     BackHandler(enabled = receipt == null || isBusy) {
         if (!isBusy) onCancel()
     }
@@ -87,7 +78,7 @@ fun ImportPreviewScreen(
     fun revealIssues() {
         if (issues.isEmpty()) return
         showIssues = true
-        scope.launch { listState.animateScrollToItem(if (entries.isEmpty()) 1 else 2) }
+        scope.launch { listState.animateScrollToItem(if (importFinished) 0 else if (entries.isEmpty()) 1 else 2) }
     }
 
     fun closeReceipt(action: () -> Unit) {
@@ -126,7 +117,11 @@ fun ImportPreviewScreen(
                 )
             }
             Text(
-                text = if (isZh) "导入预览" else "Import preview",
+                text = if (importFinished) {
+                    if (isZh) "导入结果" else "Import results"
+                } else {
+                    if (isZh) "导入预览" else "Import preview"
+                },
                 style = MaterialTheme.typography.titleLarge,
                 color = colors.onBackground,
                 fontWeight = FontWeight.SemiBold,
@@ -134,7 +129,7 @@ fun ImportPreviewScreen(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            Button(
+            if (!importFinished) Button(
                 onClick = onConfirm,
                 enabled = selectedCount > 0 && !isBusy,
                 contentPadding = PaddingValues(horizontal = 14.dp),
@@ -150,7 +145,7 @@ fun ImportPreviewScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp)
         ) {
-            item(key = "summary", contentType = "summary") {
+            if (!importFinished) item(key = "summary", contentType = "summary") {
                 Card(
                     shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(containerColor = colors.surface),
@@ -249,7 +244,7 @@ fun ImportPreviewScreen(
                     }
                 }
             }
-            if (entries.isEmpty()) {
+            if (entries.isEmpty() && !importFinished) {
                 item(key = "empty", contentType = "empty") {
                     Card(colors = CardDefaults.cardColors(containerColor = colors.surface)) {
                         Text(
@@ -289,6 +284,7 @@ fun ImportPreviewScreen(
                 receipt = receipt,
                 currentLanguage = currentLanguage,
                 enabled = !receiptClosing,
+                compact = importFinished,
                 onDismiss = { closeReceipt(onDismissReceipt) },
                 onPrimaryAction = {
                     closeReceipt {
@@ -453,6 +449,7 @@ private fun ImportReceiptCard(
     receipt: ImportReceiptUi,
     currentLanguage: AppLanguage,
     enabled: Boolean,
+    compact: Boolean,
     onDismiss: () -> Unit,
     onPrimaryAction: () -> Unit,
     onSecondaryAction: () -> Unit,
@@ -489,7 +486,7 @@ private fun ImportReceiptCard(
                 Icon(Icons.Outlined.Close, contentDescription = if (currentLanguage == AppLanguage.CHINESE) "关闭导入结果" else "Dismiss import result", tint = colors.onSurfaceVariant)
             }
         }
-        Row(
+        if (!compact) Row(
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(colors.background).padding(14.dp)
         ) {
             ReceiptMetric(receipt.primaryValue, receipt.primaryLabel, Modifier.weight(1f))
@@ -513,8 +510,10 @@ private fun ImportReceiptCard(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(onClick = onSecondaryAction, enabled = enabled, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                Text(receipt.secondaryActionText, textAlign = TextAlign.Center)
+            receipt.secondaryActionText?.let { label ->
+                OutlinedButton(onClick = onSecondaryAction, enabled = enabled, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                    Text(label, textAlign = TextAlign.Center)
+                }
             }
             Button(onClick = onPrimaryAction, enabled = enabled, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                 Text(receipt.primaryActionText, textAlign = TextAlign.Center)
@@ -589,8 +588,8 @@ data class ImportReceiptUi(
     val secondaryLabel: String,
     val durationText: String,
     val primaryActionText: String,
-    val secondaryActionText: String,
+    val secondaryActionText: String?,
     val primaryAction: ImportReceiptActionType,
-    val secondaryAction: ImportReceiptActionType,
+    val secondaryAction: ImportReceiptActionType?,
     val feedItems: List<ImportReceiptFeedItem>
 )

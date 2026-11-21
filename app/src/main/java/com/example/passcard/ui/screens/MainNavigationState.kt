@@ -4,18 +4,19 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import com.example.passcard.data.PasswordSearch
 import com.example.passcard.ui.components.TabItem
 import com.example.passcard.util.ImportIssue
 
 /** Kept by the unlocked vault's ViewModel, so configuration changes preserve navigation. */
 class MainNavigationState {
     val uiState = mutableStateOf(MainUiState())
-    val allPasswordsSearchQuery = mutableStateOf("")
+    val allPasswordsSearchQuery = mutableStateOf(PasswordSearch())
     val allPasswordsCategory = mutableStateOf<String?>(null)
 
     fun clear() {
         uiState.value = MainUiState()
-        allPasswordsSearchQuery.value = ""
+        allPasswordsSearchQuery.value = PasswordSearch()
         allPasswordsCategory.value = null
     }
 }
@@ -26,16 +27,16 @@ enum class FileOperationStage { PARSING_IMPORT, IMPORTING, EXPORTING }
 data class MainUiState(
     val selectedTab: TabItem = TabItem.HOME,
     val route: MainRoute = MainRoute.Tabs,
+    val passwordDetails: PasswordItem? = null,
     val importEntries: List<ImportEntry> = emptyList(),
     val importSelectedIds: Set<String> = emptySet(),
     val importIssues: List<ImportIssue> = emptyList(),
     val importReceipt: ImportReceiptUi? = null,
     val showImportReceipt: Boolean = false,
-    val isImportBusy: Boolean = false,
-    val isExportBusy: Boolean = false,
+    val importFinished: Boolean = false,
     val fileOperationStage: FileOperationStage? = null,
     val selectedCategory: String? = null,
-    val searchQuery: String = "",
+    val searchQuery: PasswordSearch = PasswordSearch(),
     val showThemeDropdown: Boolean = false,
     val themeDropdownOffset: IntOffset = IntOffset.Zero,
     val themeDropdownSize: IntSize = IntSize.Zero,
@@ -43,7 +44,11 @@ data class MainUiState(
     val languageDropdownOffset: IntOffset = IntOffset.Zero,
     val languageDropdownSize: IntSize = IntSize.Zero,
     val showExportFormatPicker: Boolean = false
-)
+) {
+    val isImportBusy: Boolean
+        get() = fileOperationStage == FileOperationStage.PARSING_IMPORT ||
+            fileOperationStage == FileOperationStage.IMPORTING
+}
 
 @Immutable
 sealed interface MainRoute {

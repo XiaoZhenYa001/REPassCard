@@ -20,7 +20,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -44,27 +43,30 @@ fun InputField(
     placeholder: String = "",
     isPassword: Boolean = false,
     isMultiline: Boolean = false,
-    onCopy: (() -> Unit)? = null,
     enabled: Boolean = true,
     copyDescription: String = "复制密码",
+    copiedDescription: String = "已复制密码",
+    copyFailureMessage: String = "无法复制",
     showDescription: String = "显示密码",
     hideDescription: String = "隐藏密码",
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
+    inputModifier: Modifier = Modifier,
     trailingIcons: @Composable RowScope.() -> Unit = {}
 ) {
     val themeColors = rememberThemeColors()
     var passwordVisible by remember { mutableStateOf(false) }
+    if (isPassword) OnCredentialSurfacePaused { passwordVisible = false }
     
     // 智能键盘类型
-    val smartKeyboardOptions = remember(label, isPassword, isMultiline) {
+    val smartKeyboardOptions = remember(label, isPassword, isMultiline, keyboardOptions) {
         when {
             isPassword -> keyboardOptions.copy(keyboardType = KeyboardType.Password)
             label.contains("邮箱", ignoreCase = true) || label.equals("email", ignoreCase = true) -> 
                 keyboardOptions.copy(keyboardType = KeyboardType.Email)
             label.contains("手机", ignoreCase = true) || label.contains("phone", ignoreCase = true) -> 
                 keyboardOptions.copy(keyboardType = KeyboardType.Phone)
-            label.contains("网址", ignoreCase = true) || label.contains("url", ignoreCase = true) -> 
+            label.contains("网址", ignoreCase = true) || label.contains("url", ignoreCase = true) || label.equals("Website", ignoreCase = true) ->
                 keyboardOptions.copy(keyboardType = KeyboardType.Uri)
             isMultiline -> keyboardOptions.copy(imeAction = ImeAction.Default)
             else -> keyboardOptions
@@ -97,6 +99,7 @@ fun InputField(
                 onValueChange = onValueChange,
                 modifier = Modifier
                     .weight(1f)
+                    .then(inputModifier)
                     .heightIn(min = if (isMultiline) 112.dp else 48.dp)
                     .semantics { contentDescription = label }
                     .padding(end = Spacing12, top = Spacing10, bottom = Spacing10),
@@ -133,15 +136,15 @@ fun InputField(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (isPassword) {
-                    onCopy?.let { copyAction ->
-                        IconButton(onClick = copyAction, enabled = enabled, modifier = Modifier.size(48.dp)) {
-                            Icon(
-                                imageVector = Icons.Outlined.ContentCopy,
-                                contentDescription = copyDescription,
-                                tint = themeColors.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                    if (value.isNotEmpty()) {
+                        CopyPasswordButton(
+                            text = value,
+                            themeColors = themeColors,
+                            contentDescription = copyDescription,
+                            copiedContentDescription = copiedDescription,
+                            failureMessage = copyFailureMessage,
+                            enabled = enabled
+                        )
                     }
                     IconButton(onClick = { passwordVisible = !passwordVisible }, enabled = enabled, modifier = Modifier.size(48.dp)) {
                         Icon(

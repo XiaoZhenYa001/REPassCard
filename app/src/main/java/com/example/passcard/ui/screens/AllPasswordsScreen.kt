@@ -1,5 +1,6 @@
 package com.example.passcard.ui.screens
 
+import com.example.passcard.data.PasswordSearch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -62,8 +63,8 @@ fun AllPasswordsScreen(
     selectedCategory: String? = null,
     onCategorySelected: (String?) -> Unit = {},
     onAddPassword: () -> Unit = {},
-    searchQuery: String = "",
-    onSearchQueryChange: (String) -> Unit = {},
+    searchQuery: PasswordSearch = PasswordSearch(),
+    onSearchQueryChange: (PasswordSearch) -> Unit = {},
     currentLanguage: AppLanguage = AppLanguage.CHINESE,
     listState: LazyListState = rememberLazyListState()
 ) {
@@ -133,7 +134,7 @@ fun AllPasswordsScreen(
                     text = if (isInitialLoading) {
                         if (isZh) "正在加载..." else "Loading..."
                     } else {
-                        if (searchQuery.isBlank() && selectedCategory == null) AppStrings.itemsCount(passwordCount, currentLanguage)
+                        if (searchQuery.keyword.isBlank() && selectedCategory == null) AppStrings.itemsCount(passwordCount, currentLanguage)
                         else if (isZh) "筛选结果" else "Filtered results"
                     },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp),
@@ -157,10 +158,10 @@ fun AllPasswordsScreen(
                 }
                 lazyPasswords.itemCount == 0 -> item(key = "all_passwords:empty", contentType = "empty") {
                     EmptyState(
-                        hasQuery = searchQuery.isNotBlank() || selectedCategory != null,
+                        hasQuery = searchQuery.keyword.isNotBlank() || selectedCategory != null,
                         currentLanguage = currentLanguage,
                         onAddPassword = onAddPassword,
-                        onClearFilters = { onSearchQueryChange(""); onCategorySelected(null) }
+                        onClearFilters = { onSearchQueryChange(PasswordSearch()); onCategorySelected(null) }
                     )
                 }
                 else -> {
@@ -181,6 +182,7 @@ fun AllPasswordsScreen(
                                 iconValue = item.iconValue,
                                 copyContentDescription = if (isZh) "复制密码" else "Copy password",
                                 copiedToastMessage = if (isZh) "已复制密码" else "Password copied",
+                                copyFailedMessage = if (isZh) "无法复制" else "Could not copy",
                                 onClick = { onPasswordClick(item) }
                             )
                         }
@@ -208,8 +210,8 @@ fun AllPasswordsScreen(
 
 @Composable
 private fun SearchField(
-    value: String,
-    onValueChange: (String) -> Unit,
+    value: PasswordSearch,
+    onValueChange: (PasswordSearch) -> Unit,
     currentLanguage: AppLanguage
 ) {
     Box(

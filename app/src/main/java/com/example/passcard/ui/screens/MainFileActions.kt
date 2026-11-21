@@ -1,13 +1,16 @@
 package com.example.passcard.ui.screens
 
-import android.Manifest
+import android.content.ClipData
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
+import android.net.Uri
+import android.provider.DocumentsContract
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -15,7 +18,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.ContextCompat
 import com.example.passcard.ui.components.ExportFormat
 import com.example.passcard.util.CsvExporter
 import com.example.passcard.util.CsvImporter
@@ -28,45 +30,41 @@ import com.example.passcard.util.PasswordEntryCsv
 import com.example.passcard.util.JsonExporter
 import com.example.passcard.util.JsonImporter
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 
 class MainFileActions(
     val launchImportPicker: () -> Unit,
     val requestExport: (ExportFormat) -> Unit,
     val closeImportPreview: () -> Unit,
-    val commitSelectedImports: (Boolean) -> Unit,
+    val commitSelectedImports: () -> Unit,
     val handleReceiptAction: (ImportReceiptActionType?) -> Unit
 )
 
 @Composable
 fun rememberMainFileActions(
-    uiState: MainUiState,
+    readUiState: () -> MainUiState,
     currentLanguage: AppLanguage,
     updateUiState: ((MainUiState) -> MainUiState) -> Unit,
     loadAllPasswords: suspend () -> List<PasswordItem>,
     onImportPasswords: (suspend (List<PasswordItem>) -> Unit)?,
-    onSavePassword: (suspend (PasswordItem) -> Unit)?
+    onSavePassword: (suspend (PasswordItem) -> Unit)?,
+    offerSavedExportShare: suspend (savedMessage: String, shareLabel: String) -> Boolean
 ): MainFileActions {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val latestState by rememberUpdatedState(uiState)
     val latestLanguage by rememberUpdatedState(currentLanguage)
     val latestLoadAllPasswords by rememberUpdatedState(loadAllPasswords)
     val latestOnImportPasswords by rememberUpdatedState(onImportPasswords)
     val latestOnSavePassword by rememberUpdatedState(onSavePassword)
-    val shareLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { }
-    var pendingExportFormat by remember { mutableStateOf<ExportFormat?>(null) }
-    var isImportCommitRunning by remember { mutableStateOf(false) }
-    var isFilePreparationRunning by remember { mutableStateOf(false) }
-    var isExportRunning by remember { mutableStateOf(false) }
-
-    fun isFileOperationRunning(): Boolean = isImportCommitRunning || isFilePreparationRunning ||
-        isExportRunning || latestState.isImportBusy || latestState.isExportBusy
+    fun isFileOperationRunning(): Boolean = readUiState().fileOperationStage != null
 
     fun closeImportPreview() {
         updateUiState {
@@ -77,16 +75,17 @@ fun rememberMainFileActions(
                 importIssues = emptyList(),
                 importReceipt = null,
                 showImportReceipt = false,
-                isImportBusy = false,
+                importFinished = false,
                 fileOperationStage = null
             )
         }
     }
 
-    fun commitSelectedImports(closeAfterSuccess: Boolean) {
+    fun commitSelectedImports() {
         if (isFileOperationRunning()) return
-        val state = latestState
+        val state = readUiState()
         val language = latestLanguage
+        if (state.importFinished) return
         if (state.importSelectedIds.isEmpty()) {
             updateUiState {
                 it.copy(showImportReceipt = true, importReceipt = buildNoSelectionReceipt(language))
@@ -94,8 +93,7 @@ fun rememberMainFileActions(
             return
         }
 
-        isImportCommitRunning = true
-        updateUiState { it.copy(isImportBusy = true, fileOperationStage = FileOperationStage.IMPORTING) }
+        updateUiState { it.copy(fileOperationStage = FileOperationStage.IMPORTING) }
         scope.launch {
             val startedAt = System.currentTimeMillis()
             try {
@@ -144,26 +142,27 @@ fun rememberMainFileActions(
                     }
                 }
 
+                val skippedInPreview = state.importEntries.count {
+                    it.isDuplicate && it.id !in state.importSelectedIds
+                }
                 val receipt = buildImportDoneReceipt(
                     importedCount = toInsert.size,
                     duplicateSkipped = duplicateSkipped,
                     parseIssueCount = state.importIssues.size,
                     selectedCount = selectedEntries.size,
                     durationMillis = System.currentTimeMillis() - startedAt,
-                    language = language
+                    language = language,
+                    skippedInPreview = skippedInPreview
                 )
-                if (toInsert.isNotEmpty()) {
-                    val successMessage = if (language == AppLanguage.CHINESE) {
-                        "导入成功：${toInsert.size} 条"
-                    } else {
-                        "Import successful: ${toInsert.size} items"
-                    }
-                    Toast.makeText(context, successMessage, Toast.LENGTH_SHORT).show()
-                }
-                if (toInsert.isNotEmpty() && closeAfterSuccess) {
-                    closeImportPreview()
-                } else {
-                    updateUiState { it.copy(importReceipt = receipt, showImportReceipt = true) }
+                updateUiState {
+                    val completed = toInsert.isNotEmpty()
+                    it.copy(
+                        importReceipt = receipt,
+                        showImportReceipt = true,
+                        importFinished = completed,
+                        importEntries = if (completed) emptyList() else it.importEntries,
+                        importSelectedIds = if (completed) emptySet() else it.importSelectedIds
+                    )
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -175,20 +174,20 @@ fun rememberMainFileActions(
                 }
                 Toast.makeText(context, message, Toast.LENGTH_LONG).show()
             } finally {
-                isImportCommitRunning = false
-                updateUiState { it.copy(isImportBusy = false, fileOperationStage = null) }
+                updateUiState { it.copy(fileOperationStage = null) }
             }
         }
     }
 
-    fun exportPasswords(format: ExportFormat) {
+    fun exportPasswords(format: ExportFormat, uri: Uri) {
         if (isFileOperationRunning()) return
         val language = latestLanguage
-        isExportRunning = true
-        updateUiState { it.copy(isExportBusy = true, fileOperationStage = FileOperationStage.EXPORTING) }
-        scope.launch {
+        updateUiState { it.copy(fileOperationStage = FileOperationStage.EXPORTING) }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var complete = false
             try {
-                val uri = withContext(Dispatchers.IO) {
+                withContext(Dispatchers.IO) {
+                    val resolver = context.contentResolver
                     val exportData = latestLoadAllPasswords().map { password ->
                         ExportPasswordEntry(
                             service = password.name,
@@ -203,46 +202,55 @@ fun rememberMainFileActions(
                             iconValue = password.iconValue
                         )
                     }
-                    when (format) {
-                        ExportFormat.CSV -> CsvExporter.exportToCsv(context, exportData).getOrThrow()
-                        ExportFormat.JSON -> JsonExporter.exportToJson(context, exportData).getOrThrow()
+                    checkNotNull(resolver.openOutputStream(uri)).bufferedWriter(Charsets.UTF_8).use { writer ->
+                        when (format) {
+                            ExportFormat.CSV -> CsvExporter.writeCsv(writer, exportData)
+                            ExportFormat.JSON -> writer.write(JsonExporter.createJsonContent(exportData))
+                        }
                     }
+                    complete = true
                 }
-                val successMessage = if (language == AppLanguage.CHINESE) {
-                    "导出成功，已保存到 Documents/PassCard"
-                } else {
-                    "Export saved to Documents/PassCard."
-                }
-                Toast.makeText(context, successMessage, Toast.LENGTH_SHORT).show()
-                val shareIntent = when (format) {
-                    ExportFormat.CSV -> CsvExporter.createShareIntent(uri)
-                    ExportFormat.JSON -> JsonExporter.createShareIntent(uri)
-                }
-                val chooserTitle = if (language == AppLanguage.CHINESE) "分享导出文件" else "Share export"
-                shareLauncher.launch(Intent.createChooser(shareIntent, chooserTitle))
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
                 val failureMessage = if (language == AppLanguage.CHINESE) {
-                    "导出失败，无法读取保险库或写入 Documents/PassCard"
+                    "导出失败，请检查所选位置后重试。"
                 } else {
-                    "Export failed. Unable to read the vault or write to Documents/PassCard."
+                    "Export failed. Check the chosen location and try again."
                 }
                 Toast.makeText(context, failureMessage, Toast.LENGTH_SHORT).show()
+                return@launch
             } finally {
-                isExportRunning = false
-                updateUiState { it.copy(isExportBusy = false, fileOperationStage = null) }
+                if (!complete) withContext(NonCancellable + Dispatchers.IO) {
+                    runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                }
+                updateUiState { it.copy(fileOperationStage = null) }
+            }
+            val zh = language == AppLanguage.CHINESE
+            if (offerSavedExportShare(
+                    if (zh) "明文文件已保存" else "Plaintext file saved",
+                    if (zh) "分享" else "Share"
+                )
+            ) {
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = format.mimeType
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    clipData = ClipData.newRawUri(null, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                runCatching { context.startActivity(Intent.createChooser(send, null)) }
+                    .onFailure {
+                        val message = if (zh) "无法打开分享菜单" else "Unable to open sharing"
+                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                    }
             }
         }
     }
 
-    val importFilePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri == null || isFileOperationRunning()) return@rememberLauncherForActivityResult
+    val importFilePickerLauncher = rememberVaultFileLauncher("open-import", remember { ActivityResultContracts.OpenDocument() }) { uri ->
+        if (uri == null || isFileOperationRunning()) return@rememberVaultFileLauncher
         val language = latestLanguage
-        isFilePreparationRunning = true
-        updateUiState { it.copy(isImportBusy = true, fileOperationStage = FileOperationStage.PARSING_IMPORT) }
+        updateUiState { it.copy(fileOperationStage = FileOperationStage.PARSING_IMPORT) }
         scope.launch {
             val startedAt = System.currentTimeMillis()
             try {
@@ -279,7 +287,7 @@ fun rememberMainFileActions(
                     PreparedImport(
                         entries = entries,
                         selectedIds = selectedIds,
-                        issues = parsed.issues,
+                        issues = parsed.issues.map { it.copy(rawRow = "") },
                         receipt = buildParseReceipt(parsed, flags.count { it }, fileName,
                             System.currentTimeMillis() - startedAt, language)
                     )
@@ -291,7 +299,8 @@ fun rememberMainFileActions(
                         importSelectedIds = prepared.selectedIds,
                         importIssues = prepared.issues,
                         importReceipt = prepared.receipt,
-                        showImportReceipt = true
+                        showImportReceipt = true,
+                        importFinished = false
                     )
                 }
             } catch (error: CancellationException) {
@@ -305,51 +314,39 @@ fun rememberMainFileActions(
                         importSelectedIds = emptySet(),
                         importIssues = listOf(ImportIssue(rowNumber = 0, reason = reason, rawRow = "")),
                         importReceipt = buildParseFailureReceipt(reason, language),
-                        showImportReceipt = true
+                        showImportReceipt = true,
+                        importFinished = false
                     )
                 }
             } finally {
-                isFilePreparationRunning = false
-                updateUiState { it.copy(isImportBusy = false, fileOperationStage = null) }
+                updateUiState { it.copy(fileOperationStage = null) }
             }
         }
     }
 
-    val storagePermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        val format = pendingExportFormat
-        pendingExportFormat = null
-        if (granted && format != null) {
-            exportPasswords(format)
-        } else {
-            val message = if (latestLanguage == AppLanguage.CHINESE) {
-                "需要存储权限才能导出到 PassCard 文件夹"
-            } else {
-                "Storage permission is required to export to the PassCard folder."
-            }
-            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-        }
+    val csvLocation = rememberVaultFileLauncher("save-csv", remember {
+        ActivityResultContracts.CreateDocument(ExportFormat.CSV.mimeType)
+    }) { uri ->
+        if (uri != null) exportPasswords(ExportFormat.CSV, uri)
+    }
+    val jsonLocation = rememberVaultFileLauncher("save-json", remember {
+        ActivityResultContracts.CreateDocument(ExportFormat.JSON.mimeType)
+    }) { uri ->
+        if (uri != null) exportPasswords(ExportFormat.JSON, uri)
     }
 
-    return remember(importFilePickerLauncher, storagePermissionLauncher) {
+    return remember(importFilePickerLauncher, csvLocation, jsonLocation) {
         MainFileActions(
             launchImportPicker = {
-                if (!isFileOperationRunning()) importFilePickerLauncher.launch(IMPORT_MIME_TYPES)
+                if (!isFileOperationRunning()) importFilePickerLauncher(IMPORT_MIME_TYPES)
             },
             requestExport = requestExport@ { format ->
                 if (isFileOperationRunning()) return@requestExport
-                if (
-                    Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
-                    ContextCompat.checkSelfPermission(
-                        context,
-                        Manifest.permission.WRITE_EXTERNAL_STORAGE
-                    ) != PackageManager.PERMISSION_GRANTED
-                ) {
-                    pendingExportFormat = format
-                    storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                } else {
-                    exportPasswords(format)
+                val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(Date())
+                val name = "passwords_export_${timestamp}.${format.extension}"
+                when (format) {
+                    ExportFormat.CSV -> csvLocation(name)
+                    ExportFormat.JSON -> jsonLocation(name)
                 }
             },
             closeImportPreview = { if (!isFileOperationRunning()) closeImportPreview() },
@@ -357,10 +354,10 @@ fun rememberMainFileActions(
             handleReceiptAction = handleReceiptAction@ { action ->
                 if (isFileOperationRunning()) return@handleReceiptAction
                 when (action) {
-                    ImportReceiptActionType.START_IMPORT -> commitSelectedImports(true)
+                    ImportReceiptActionType.START_IMPORT -> commitSelectedImports()
                     ImportReceiptActionType.PICK_FILE -> {
                         closeImportPreview()
-                        importFilePickerLauncher.launch(IMPORT_MIME_TYPES)
+                        importFilePickerLauncher(IMPORT_MIME_TYPES)
                     }
                     ImportReceiptActionType.SHOW_ISSUES -> {
                         updateUiState { it.copy(showImportReceipt = false) }
@@ -373,6 +370,25 @@ fun rememberMainFileActions(
             }
         )
     }
+}
+
+@Composable
+private fun <I, O> rememberVaultFileLauncher(
+    key: String,
+    contract: ActivityResultContract<I, O>,
+    onResult: (O) -> Unit
+): (I) -> Unit {
+    val registry = checkNotNull(LocalActivityResultRegistryOwner.current).activityResultRegistry
+    val currentCallback by rememberUpdatedState(onResult)
+    var launcher by remember { mutableStateOf<ActivityResultLauncher<I>?>(null) }
+    DisposableEffect(registry, key, contract) {
+        // A file picker can outlive this composition when the vault locks. The registry
+        // delivers the result to the same key when the user unlocks the vault again.
+        val registered = registry.register("passcard-file-$key", contract) { currentCallback(it) }
+        launcher = registered
+        onDispose { registered.unregister() }
+    }
+    return remember { { input -> launcher?.launch(input) ?: Unit } }
 }
 
 private val IMPORT_MIME_TYPES = arrayOf(

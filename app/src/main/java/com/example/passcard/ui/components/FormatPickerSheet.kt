@@ -37,7 +37,10 @@ import androidx.core.view.WindowCompat
 import com.example.passcard.ui.screens.AppLanguage
 import com.example.passcard.ui.theme.*
 
-enum class ExportFormat { CSV, JSON }
+enum class ExportFormat(val mimeType: String, val extension: String) {
+    CSV("text/csv", "csv"),
+    JSON("application/json", "json")
+}
 
 /** The backdrop and sheet share a lifetime, including interrupted exits. */
 @Composable
@@ -55,8 +58,12 @@ fun FormatPickerSheet(
     val themeColors = LocalThemeColors.current
     val isZh = currentLanguage == AppLanguage.CHINESE
 
-    val title = if (isZh) "选择导出格式" else "Export Format"
-    val subtitle = if (isZh) "选择你偏好的文件格式" else "Choose your preferred file format"
+    val title = if (isZh) "导出明文密码" else "Export plaintext passwords"
+    val subtitle = if (isZh) {
+        "CSV 和 JSON 都包含未加密的密码。选择格式后，在系统文件选择器中确认保存位置。"
+    } else {
+        "Both formats include unencrypted passwords. Choose a format, then confirm where to save it."
+    }
 
     val backdropAlpha = transition.animateFloat(
         transitionSpec = { tween(if (targetState) MotionDuration.Standard else MotionDuration.Exit, easing = MotionEasing.EnterExit) },
@@ -143,7 +150,6 @@ fun FormatPickerSheet(
                     icon = Icons.Outlined.TableChart,
                     title = "CSV",
                     description = if (isZh) "通用表格格式，兼容 Excel 和大多数密码管理器" else "Universal spreadsheet format, compatible with Excel",
-                    tagText = if (isZh) "通用" else "Universal",
                     themeColors = themeColors,
                     enabled = visible,
                     onClick = { onFormatSelected(ExportFormat.CSV) }
@@ -152,8 +158,6 @@ fun FormatPickerSheet(
                     icon = Icons.Outlined.DataObject,
                     title = "JSON",
                     description = if (isZh) "结构化数据格式，包含完整元信息，便于程序处理" else "Structured data format with metadata, ideal for apps",
-                    tagText = if (isZh) "推荐" else "Recommended",
-                    tagHighlight = true,
                     themeColors = themeColors,
                     enabled = visible,
                     onClick = { onFormatSelected(ExportFormat.JSON) }
@@ -168,8 +172,6 @@ private fun FormatOptionCard(
     icon: ImageVector,
     title: String,
     description: String,
-    tagText: String,
-    tagHighlight: Boolean = false,
     themeColors: ThemeColors,
     enabled: Boolean,
     onClick: () -> Unit
@@ -209,18 +211,13 @@ private fun FormatOptionCard(
             modifier = Modifier
                 .size(48.dp)
                 .clip(RoundedCornerShape(14.dp))
-                .background(
-                    if (tagHighlight)
-                        themeColors.primary.copy(alpha = 0.1f)
-                    else
-                        themeColors.iconBackground
-                ),
+                .background(themeColors.iconBackground),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = title,
-                tint = if (tagHighlight) themeColors.primary else themeColors.onSurfaceVariant,
+                tint = themeColors.onSurfaceVariant,
                 modifier = Modifier.size(24.dp)
             )
         }
@@ -229,35 +226,11 @@ private fun FormatOptionCard(
 
         // 文字内容
         Column(modifier = Modifier.weight(1f)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.W700),
-                    color = themeColors.onBackground
-                )
-                // 标签
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(
-                            if (tagHighlight)
-                                themeColors.primary.copy(alpha = 0.12f)
-                            else
-                                themeColors.surfaceVariant
-                        )
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = tagText,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.W600,
-                        color = if (tagHighlight) themeColors.primary else themeColors.onSurfaceVariant
-                    )
-                }
-            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.W700),
+                color = themeColors.onBackground
+            )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = description,

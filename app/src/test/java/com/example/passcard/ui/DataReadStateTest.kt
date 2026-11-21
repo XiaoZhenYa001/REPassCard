@@ -1,5 +1,7 @@
 package com.example.passcard.ui
 
+import com.example.passcard.data.PasswordSearch
+import com.example.passcard.data.PasswordSearchField
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,15 +37,18 @@ class DataReadStateTest {
         assertSame(error, runCatching { flow<String> { throw error }.readStates().toList() }.exceptionOrNull())
     }
     @Test fun revertingSearchBeforeDebounceUsesTheAlreadyLoadedResults() {
-        val loaded = HomeReadState("A", null, DataReadState(emptyList(), false))
-        assertTrue(loaded.isLoadingFor("B", null))
-        assertFalse(loaded.isLoadingFor("A", null))
-        assertTrue(loaded.isLoadingFor("A", "Work"))
+        val query = PasswordSearch("A")
+        val loaded = HomeReadState(query, null, DataReadState(emptyList(), false))
+        assertTrue(loaded.isLoadingFor(PasswordSearch("B"), null))
+        assertFalse(loaded.isLoadingFor(query, null))
+        assertTrue(loaded.isLoadingFor(query, "Work"))
+        assertTrue(loaded.isLoadingFor(query.copy(field = PasswordSearchField.WEBSITE), null))
     }
     @Test fun previousSearchErrorDoesNotApplyToNewSearch() {
-        val failed = HomeReadState("A", null, DataReadState(isLoading = false, errorMessage = "failed"))
-        assertEquals("failed", failed.errorFor("A", null))
-        assertNull(failed.errorFor("B", null))
+        val query = PasswordSearch("A")
+        val failed = HomeReadState(query, null, DataReadState(isLoading = false, errorMessage = "failed"))
+        assertEquals("failed", failed.errorFor(query, null))
+        assertNull(failed.errorFor(PasswordSearch("B"), null))
     }
     @Test fun initializationFailureFailsPendingActionsInsteadOfWaitingForever() = runBlocking {
         val error = IOException("database unavailable")

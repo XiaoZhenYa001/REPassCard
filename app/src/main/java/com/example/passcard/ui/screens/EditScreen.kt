@@ -2,13 +2,14 @@ package com.example.passcard.ui.screens
 
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.view.Gravity
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -20,8 +21,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -31,8 +37,8 @@ import androidx.core.content.ContextCompat
 import com.example.passcard.ui.components.*
 import com.example.passcard.ui.theme.*
 import com.example.passcard.data.PasswordCategories
-import com.example.passcard.util.ClipboardHelper
 import com.example.passcard.util.LocalIconImage
+import com.example.passcard.util.PasswordCharacterGroup
 import com.example.passcard.util.PasswordIconStorage
 import com.example.passcard.util.PasswordIconType
 import com.example.passcard.util.RandomPasswordGenerator
@@ -41,7 +47,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.roundToInt
 
 private val ICON_PICKER_MIME_TYPES = arrayOf(
     "image/*",
@@ -108,6 +113,9 @@ fun EditScreen(
     val themeColors = rememberThemeColors()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val accountFocus = remember { FocusRequester() }
+    val passwordFocus = remember { FocusRequester() }
     val isZh = currentLanguage == AppLanguage.CHINESE
     val generationSpec = remember(randomPasswordSpec) {
         (randomPasswordSpec ?: RandomPasswordSpec()).normalized()
@@ -144,7 +152,8 @@ fun EditScreen(
 
     var showDiscardDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
-    var showGeneratePasswordDialog by remember { mutableStateOf(false) }
+    var generatedCandidate by remember { mutableStateOf<String?>(null) }
+    if (generatedCandidate != null) OnCredentialSurfacePaused { generatedCandidate = null }
     var isSaving by remember { mutableStateOf(false) }
     var showCategoryDialog by remember { mutableStateOf(false) }
     var newCategory by remember { mutableStateOf("") }
@@ -170,24 +179,6 @@ fun EditScreen(
             error.message ?: if (currentLanguage == AppLanguage.CHINESE) "图片处理失败" else "Image processing failed",
             Toast.LENGTH_LONG
         ).show()
-    }
-
-    fun copyPassword() {
-        if (uiState.password.isEmpty()) return
-        ClipboardHelper.copyToClipboard(
-            context = context,
-            text = uiState.password,
-            label = "Password",
-            showToast = false
-        )
-        Toast.makeText(
-            context,
-            if (currentLanguage == AppLanguage.CHINESE) "已复制密码" else "Password copied",
-            Toast.LENGTH_SHORT
-        ).apply {
-            val topOffset = (context.resources.displayMetrics.density * 72).roundToInt()
-            setGravity(Gravity.TOP or Gravity.CENTER_HORIZONTAL, 0, topOffset)
-        }.show()
     }
 
     fun hasImageReadPermission(): Boolean {
@@ -434,15 +425,9 @@ fun EditScreen(
                 label = AppStrings.name(currentLanguage),
                 value = uiState.name,
                 onValueChange = { uiState = uiState.copy(name = it) },
-                placeholder = if (currentLanguage == AppLanguage.CHINESE) "服务名称" else "Service name"
-            )
-            
-            InputField(
-                enabled = !isSaving,
-                label = if (isZh) "网址" else "Website",
-                value = uiState.website,
-                onValueChange = { uiState = uiState.copy(website = it) },
-                placeholder = "https://example.com"
+                placeholder = if (isZh) "服务名称" else "Service name",
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { accountFocus.requestFocus() })
             )
 
             // 用户名输入
@@ -451,58 +436,39 @@ fun EditScreen(
                 label = AppStrings.username(currentLanguage),
                 value = uiState.username,
                 onValueChange = { uiState = uiState.copy(username = it) },
-                placeholder = if (currentLanguage == AppLanguage.CHINESE) "用户名或邮箱" else "Username or email"
-            )
-            
-            // 手机号输入
-            InputField(
-                enabled = !isSaving,
-                label = AppStrings.phone(currentLanguage),
-                value = uiState.phone,
-                onValueChange = { uiState = uiState.copy(phone = it) },
-                placeholder = if (currentLanguage == AppLanguage.CHINESE) "手机号码" else "Phone number"
-            )
-            
-            // 邮箱输入
-            InputField(
-                enabled = !isSaving,
-                label = AppStrings.email(currentLanguage),
-                value = uiState.email,
-                onValueChange = { uiState = uiState.copy(email = it) },
-                placeholder = if (currentLanguage == AppLanguage.CHINESE) "邮箱地址" else "Email address"
+                placeholder = if (isZh) "用户名或邮箱" else "Username or email",
+                inputModifier = Modifier.focusRequester(accountFocus),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { passwordFocus.requestFocus() })
             )
             
             // 密码输入（带复制功能）
             InputField(
                 enabled = !isSaving,
                 copyDescription = if (isZh) "复制密码" else "Copy password",
+                copiedDescription = if (isZh) "已复制密码" else "Password copied",
+                copyFailureMessage = if (isZh) "无法复制" else "Could not copy",
                 showDescription = if (isZh) "显示密码" else "Show password",
                 hideDescription = if (isZh) "隐藏密码" else "Hide password",
                 label = AppStrings.passwordLabel(currentLanguage),
                 value = uiState.password,
                 onValueChange = { uiState = uiState.copy(password = it) },
                 isPassword = true,
-                onCopy = if (uiState.password.isNotEmpty()) {
-                    { copyPassword() }
-                } else {
-                    null
-                },
-                placeholder = if (currentLanguage == AppLanguage.CHINESE) "输入密码" else "Enter password"
+                placeholder = if (isZh) "输入密码" else "Enter password",
+                inputModifier = Modifier.focusRequester(passwordFocus),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = {
+                    defaultKeyboardAction(ImeAction.Done)
+                    focusManager.clearFocus()
+                })
             )
             
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(Spacing4)
-            ) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                 FilledTonalButton(
                     enabled = !isSaving,
                     onClick = {
-                        if (uiState.password.isEmpty()) {
-                            uiState = uiState.copy(password = RandomPasswordGenerator.generate(generationSpec))
-                        } else {
-                            showGeneratePasswordDialog = true
-                        }
+                        focusManager.clearFocus()
+                        generatedCandidate = RandomPasswordGenerator.generate(generationSpec)
                     },
                     shape = RoundedCornerShape(Radius14),
                     colors = ButtonDefaults.filledTonalButtonColors(
@@ -516,18 +482,31 @@ fun EditScreen(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(if (currentLanguage == AppLanguage.CHINESE) "生成随机密码" else "Generate Password")
+                    Text(if (isZh) "生成随机密码" else "Generate Password")
                 }
-                Text(
-                    text = if (isZh) {
-                        "使用设置中选定的字符 · ${generationSpec.length} 位"
-                    } else {
-                        "Uses your selected characters · ${generationSpec.length} characters"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = themeColors.onSurfaceVariant
-                )
             }
+
+            InputField(
+                enabled = !isSaving,
+                label = if (isZh) "网址" else "Website",
+                value = uiState.website,
+                onValueChange = { uiState = uiState.copy(website = it) },
+                placeholder = "https://example.com"
+            )
+            InputField(
+                enabled = !isSaving,
+                label = AppStrings.phone(currentLanguage),
+                value = uiState.phone,
+                onValueChange = { uiState = uiState.copy(phone = it) },
+                placeholder = if (isZh) "手机号码" else "Phone number"
+            )
+            InputField(
+                enabled = !isSaving,
+                label = AppStrings.email(currentLanguage),
+                value = uiState.email,
+                onValueChange = { uiState = uiState.copy(email = it) },
+                placeholder = if (isZh) "邮箱地址" else "Email address"
+            )
 
             CategorySelector(
                 label = AppStrings.category(currentLanguage),
@@ -561,31 +540,17 @@ fun EditScreen(
         }
     }
 
-    if (showGeneratePasswordDialog) {
-        AlertDialog(
-            onDismissRequest = { showGeneratePasswordDialog = false },
-            title = { Text(if (isZh) "替换当前密码？" else "Replace current password?") },
-            text = {
-                Text(
-                    if (isZh) {
-                        "生成随机密码会替换当前密码，不会更改网站或应用中的登录密码。"
-                    } else {
-                        "Generating a random password will replace the current password here. It will not change your password on the website or app."
-                    }
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    uiState = uiState.copy(password = RandomPasswordGenerator.generate(generationSpec))
-                    showGeneratePasswordDialog = false
-                }) {
-                    Text(if (isZh) "生成并替换" else "Generate and replace")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showGeneratePasswordDialog = false }) {
-                    Text(if (isZh) "取消" else "Cancel")
-                }
+    generatedCandidate?.let { candidate ->
+        GeneratedPasswordDialog(
+            candidate = candidate,
+            spec = generationSpec,
+            replacingExistingPassword = !uiState.isNew && uiState.password.isNotEmpty(),
+            isChinese = isZh,
+            onRegenerate = { generatedCandidate = RandomPasswordGenerator.generate(generationSpec) },
+            onDismiss = { generatedCandidate = null },
+            onUse = {
+                uiState = uiState.copy(password = candidate)
+                generatedCandidate = null
             }
         )
     }
@@ -668,4 +633,71 @@ fun EditScreen(
             }
         )
     }
+}
+
+@Composable
+private fun GeneratedPasswordDialog(
+    candidate: String,
+    spec: RandomPasswordSpec,
+    replacingExistingPassword: Boolean,
+    isChinese: Boolean,
+    onRegenerate: () -> Unit,
+    onDismiss: () -> Unit,
+    onUse: () -> Unit
+) {
+    val colors = rememberThemeColors()
+    val groups = remember(spec, isChinese) {
+        PasswordCharacterGroup.entries
+            .filter { spec.selectedCharacters(it).isNotEmpty() }
+            .map {
+                when (it) {
+                    PasswordCharacterGroup.Uppercase -> if (isChinese) "大写字母" else "uppercase"
+                    PasswordCharacterGroup.Lowercase -> if (isChinese) "小写字母" else "lowercase"
+                    PasswordCharacterGroup.Numbers -> if (isChinese) "数字" else "numbers"
+                    PasswordCharacterGroup.Symbols -> if (isChinese) "符号" else "symbols"
+                }
+            }
+            .joinToString(if (isChinese) "、" else ", ")
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (isChinese) "预览随机密码" else "Password preview") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = candidate,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    CopyPasswordButton(
+                        text = candidate,
+                        themeColors = colors,
+                        contentDescription = if (isChinese) "复制候选密码" else "Copy suggested password",
+                        copiedContentDescription = if (isChinese) "已复制候选密码" else "Suggested password copied",
+                        failureMessage = if (isChinese) "无法复制" else "Could not copy"
+                    )
+                }
+                Text(
+                    if (isChinese) "${spec.length} 位 · $groups" else "${spec.length} characters · $groups",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                if (replacingExistingPassword) {
+                    Text(if (isChinese) "请在网站或应用中完成改密后再保存记录。"
+                        else "Change the password on the website or app before saving this record.")
+                }
+                TextButton(onClick = onRegenerate) { Text(if (isChinese) "换一个" else "Generate another") }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onUse) { Text(if (isChinese) "使用此密码" else "Use this password") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(if (isChinese) "取消" else "Cancel") }
+        }
+    )
 }

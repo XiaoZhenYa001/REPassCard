@@ -1,5 +1,6 @@
 package com.example.passcard.ui
 
+import com.example.passcard.data.PasswordSearch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,13 +34,20 @@ internal fun <T> Flow<T>.readStates(): Flow<DataReadState<T>> = flow {
 }
 
 data class HomeReadState(
-    val query: String = "", val category: String? = null,
+    val query: PasswordSearch = PasswordSearch(), val category: String? = null,
     val result: DataReadState<List<PasswordItem>> = DataReadState()
 ) {
-    fun isLoadingFor(query: String, category: String?): Boolean =
-        result.isLoading || this.query != query || this.category != category
-    fun errorFor(query: String, category: String?): String? =
-        if (this.query == query && this.category == category) result.errorMessage else null
+    fun isLoadingFor(query: PasswordSearch, category: String?): Boolean =
+        result.isLoading || !matches(query, category)
+
+    fun errorFor(query: PasswordSearch, category: String?): String? =
+        if (matches(query, category)) result.errorMessage else null
+
+    fun passwordsFor(query: PasswordSearch, category: String?): List<PasswordItem> =
+        if (matches(query, category)) result.data.orEmpty() else emptyList()
+
+    private fun matches(query: PasswordSearch, category: String?): Boolean =
+        this.query == query && this.category == category
 }
 
 internal suspend fun <T> awaitInitializedValue(value: StateFlow<T?>, failure: StateFlow<Throwable?>): T {

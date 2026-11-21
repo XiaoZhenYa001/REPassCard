@@ -9,9 +9,11 @@ import com.example.passcard.data.AppDatabase
 import com.example.passcard.data.PasswordRepository
 import com.example.passcard.data.PasswordHealthSnapshot
 import com.example.passcard.data.PasswordSecurityStats
+import com.example.passcard.data.PasswordSearch
 import com.example.passcard.data.ReusedPasswordGroup
 import com.example.passcard.ui.screens.PasswordItem
 import com.example.passcard.ui.screens.MainNavigationState
+import com.example.passcard.ui.screens.CloudOperationState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -37,6 +39,7 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     val navigationState = MainNavigationState()
+    val cloudOperationState = CloudOperationState(viewModelScope)
     private val repositoryState = MutableStateFlow<PasswordRepository?>(null)
 
     private var initializationJob: Job? = null
@@ -46,17 +49,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _startupError = MutableStateFlow<String?>(null)
     val startupError: StateFlow<String?> = _startupError.asStateFlow()
 
-    private val homeSearchQuery = MutableStateFlow("")
-    private val allPasswordsSearchQuery = MutableStateFlow("")
+    private val homeSearchQuery = MutableStateFlow(PasswordSearch())
+    private val allPasswordsSearchQuery = MutableStateFlow(PasswordSearch())
     private val homeCategory = MutableStateFlow<String?>(null)
     private val allPasswordsCategory = MutableStateFlow<String?>(null)
 
     private val debouncedHomeSearchQuery = homeSearchQuery
-        .debounce { query -> if (query.isBlank()) 0L else 250L }
+        .debounce { query -> if (query.keyword.isEmpty()) 0L else 250L }
         .distinctUntilChanged()
 
     private val debouncedAllPasswordsSearchQuery = allPasswordsSearchQuery
-        .debounce { query -> if (query.isBlank()) 0L else 250L }
+        .debounce { query -> if (query.keyword.isEmpty()) 0L else 250L }
         .distinctUntilChanged()
 
     val homeReadState: StateFlow<HomeReadState> = combine(
@@ -67,8 +70,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeReadState())
 
-    val passwords: StateFlow<List<PasswordItem>> = homeReadState.map { it.result.data.orEmpty() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val passwords: StateFlow<List<PasswordItem>> = combine(homeReadState, homeSearchQuery, homeCategory) { state, query, category ->
+        state.passwordsFor(query, category)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val isHomeLoading: StateFlow<Boolean> = combine(homeReadState, homeSearchQuery, homeCategory, repositoryState) { state, query, category, repository ->
         repository == null || state.isLoadingFor(query, category)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
@@ -144,12 +148,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun retryLoading() = loadData()
 
-    fun setAllPasswordsSearchQuery(query: String) {
-        allPasswordsSearchQuery.value = query
+    fun setAllPasswordsSearchQuery(query: PasswordSearch) {
+        allPasswordsSearchQuery.value = query.normalized()
     }
 
-    fun setHomeSearchQuery(query: String) {
-        homeSearchQuery.value = query
+    fun setHomeSearchQuery(query: PasswordSearch) {
+        homeSearchQuery.value = query.normalized()
     }
 
     fun setHomeCategory(category: String?) {
@@ -161,6 +165,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     suspend fun addPassword(item: PasswordItem) {
+        check(!cloudOperationState.isRestoring)
         withContext(Dispatchers.IO) {
             awaitRepository().insertPassword(item)
         }
@@ -168,12 +173,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updatePassword(item: PasswordItem) {
         viewModelScope.launch(Dispatchers.IO) {
+            if (cloudOperationState.isRestoring) return@launch
             awaitRepository().updatePassword(item)
         }
     }
 
     suspend fun importPasswords(items: List<PasswordItem>) {
         if (items.isEmpty()) return
+        check(!cloudOperationState.isRestoring)
         withContext(Dispatchers.IO) {
             awaitRepository().insertAllPasswords(items)
         }
@@ -186,6 +193,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     suspend fun deletePasswordById(id: String) {
+        check(!cloudOperationState.isRestoring)
         withContext(Dispatchers.IO) {
             awaitRepository().deletePasswordById(id)
         }

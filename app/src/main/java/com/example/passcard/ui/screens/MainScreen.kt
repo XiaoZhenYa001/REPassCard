@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.paging.PagingData
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.passcard.data.PasswordHealthSnapshot
+import com.example.passcard.data.PasswordSearch
 import com.example.passcard.data.PasswordSecurityStats
 import com.example.passcard.data.ReusedPasswordGroup
 import com.example.passcard.ui.components.*
@@ -60,6 +61,8 @@ private val EmptyReusedPasswordGroupsFlow: StateFlow<List<ReusedPasswordGroup>> 
 fun MainScreen(
     modifier: Modifier = Modifier,
     navigationState: MainNavigationState? = null,
+    cloudOperationState: CloudOperationState? = null,
+    onLockVault: (() -> Unit)? = null,
     preferencesManager: PreferencesManager? = null,
     onThemeChanged: (() -> Unit)? = null,
     currentTheme: String = "LIGHT",
@@ -78,9 +81,9 @@ fun MainScreen(
     weakPasswordsFlow: StateFlow<List<PasswordItem>> = EmptyWeakPasswordsFlow,
     reusedPasswordGroupsFlow: StateFlow<List<ReusedPasswordGroup>> = EmptyReusedPasswordGroupsFlow,
     loadAllPasswords: suspend () -> List<PasswordItem> = { passwords },
-    onHomeSearchQueryChange: (String) -> Unit = {},
+    onHomeSearchQueryChange: (PasswordSearch) -> Unit = {},
     onHomeCategoryChange: (String?) -> Unit = {},
-    onAllPasswordsSearchQueryChange: (String) -> Unit = {},
+    onAllPasswordsSearchQueryChange: (PasswordSearch) -> Unit = {},
     onAllPasswordsCategoryChange: (String?) -> Unit = {},
     onSavePassword: (suspend (PasswordItem) -> Unit)? = null,
     onImportPasswords: (suspend (List<PasswordItem>) -> Unit)? = null,
@@ -89,6 +92,8 @@ fun MainScreen(
 ) {
     MainContainer(
         navigationState = navigationState,
+        cloudOperationState = cloudOperationState,
+        onLockVault = onLockVault,
         preferencesManager = preferencesManager,
         onThemeChanged = onThemeChanged,
         currentTheme = currentTheme,
@@ -123,6 +128,8 @@ fun MainScreen(
 fun MainContainer(
     modifier: Modifier = Modifier,
     navigationState: MainNavigationState? = null,
+    cloudOperationState: CloudOperationState? = null,
+    onLockVault: (() -> Unit)? = null,
     preferencesManager: PreferencesManager? = null,
     onThemeChanged: (() -> Unit)? = null,
     currentTheme: String = "LIGHT",
@@ -141,9 +148,9 @@ fun MainContainer(
     weakPasswordsFlow: StateFlow<List<PasswordItem>> = EmptyWeakPasswordsFlow,
     reusedPasswordGroupsFlow: StateFlow<List<ReusedPasswordGroup>> = EmptyReusedPasswordGroupsFlow,
     loadAllPasswords: suspend () -> List<PasswordItem> = { passwords },
-    onHomeSearchQueryChange: (String) -> Unit = {},
+    onHomeSearchQueryChange: (PasswordSearch) -> Unit = {},
     onHomeCategoryChange: (String?) -> Unit = {},
-    onAllPasswordsSearchQueryChange: (String) -> Unit = {},
+    onAllPasswordsSearchQueryChange: (PasswordSearch) -> Unit = {},
     onAllPasswordsCategoryChange: (String?) -> Unit = {},
     onSavePassword: (suspend (PasswordItem) -> Unit)? = null,
     onImportPasswords: (suspend (List<PasswordItem>) -> Unit)? = null,
@@ -160,6 +167,7 @@ fun MainContainer(
     }
 
     val themeColors = LocalThemeColors.current
+    val snackbarHost = remember { SnackbarHostState() }
     val homeScrollState = rememberLazyListState()
     val securityScrollState = rememberScrollState()
     val cloudScrollState = rememberLazyListState()
@@ -214,8 +222,6 @@ fun MainContainer(
             uiState.languageDropdownOffset,
             uiState.languageDropdownSize,
             uiState.showExportFormatPicker,
-            uiState.isImportBusy,
-            uiState.isExportBusy,
             uiState.fileOperationStage
         ) {
             MainOverlayUiState(
@@ -226,8 +232,6 @@ fun MainContainer(
                 languageDropdownOffset = uiState.languageDropdownOffset,
                 languageDropdownSize = uiState.languageDropdownSize,
                 showExportFormatPicker = uiState.showExportFormatPicker,
-                isImportBusy = uiState.isImportBusy,
-                isExportBusy = uiState.isExportBusy,
                 fileOperationStage = uiState.fileOperationStage
             )
         }
@@ -236,15 +240,19 @@ fun MainContainer(
             ?: (if (displayedLanguage == AppLanguage.CHINESE) "浅色" else "Light")
         val currentLanguageLabel = languageOptions.find { it.value == languageKey }?.label ?: "中文"
     val fileActions = rememberMainFileActions(
-        uiState = uiState,
+        readUiState = { uiState },
         currentLanguage = displayedLanguage,
         updateUiState = { transform -> uiState = transform(uiState) },
         loadAllPasswords = loadAllPasswords,
         onImportPasswords = onImportPasswords,
-        onSavePassword = onSavePassword
+        onSavePassword = onSavePassword,
+        offerSavedExportShare = { message, shareLabel ->
+            snackbarHost.showSnackbar(message = message, actionLabel = shareLabel, duration = SnackbarDuration.Long) ==
+                SnackbarResult.ActionPerformed
+        }
     )
 
-    fun openAllPasswords(query: String = "", category: String? = null) {
+    fun openAllPasswords(query: PasswordSearch = PasswordSearch(), category: String? = null) {
         allPasswordsSearchQuery = query
         allPasswordsCategory = category
         onAllPasswordsSearchQueryChange(query)
@@ -307,6 +315,7 @@ fun MainContainer(
                     receipt = if (uiState.showImportReceipt) uiState.importReceipt else null,
                     currentLanguage = displayedLanguage,
                     isBusy = uiState.isImportBusy,
+                    importFinished = uiState.importFinished,
                     onToggleSelected = { id, selected ->
                         uiState = uiState.copy(
                             importSelectedIds = if (selected) {
@@ -322,9 +331,12 @@ fun MainContainer(
                             importSelectedIds = if (checked) selectableIds else emptySet()
                         )
                     },
-                    onConfirm = { fileActions.commitSelectedImports(true) },
+                    onConfirm = fileActions.commitSelectedImports,
                     onCancel = { fileActions.closeImportPreview() },
-                    onDismissReceipt = { uiState = uiState.copy(showImportReceipt = false) },
+                    onDismissReceipt = {
+                        if (uiState.importFinished) fileActions.closeImportPreview()
+                        else uiState = uiState.copy(showImportReceipt = false)
+                    },
                     onPrimaryReceiptAction = { fileActions.handleReceiptAction(uiState.importReceipt?.primaryAction) },
                     onSecondaryReceiptAction = { fileActions.handleReceiptAction(uiState.importReceipt?.secondaryAction) }
                 )
@@ -351,15 +363,7 @@ fun MainContainer(
                             onAllPasswordsSearchQueryChange(query)
                         },
                         listState = allPasswordsListState,
-                        onPasswordClick = { item ->
-                            uiState = uiState.copy(
-                                route = MainRoute.EditPassword(
-                                    passwordId = item.id,
-                                    initialPassword = item,
-                                    returnRoute = MainRoute.AllPasswords
-                                )
-                            )
-                        }
+                        onPasswordClick = { item -> uiState = uiState.copy(passwordDetails = item) }
                     )
                 }
             }
@@ -510,6 +514,7 @@ fun MainContainer(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(innerPadding)
+                            .consumeWindowInsets(innerPadding)
                             .background(themeColors.background)
                     ) {
                             when (uiState.selectedTab) {
@@ -537,14 +542,13 @@ fun MainContainer(
                                 onOpenAllPasswords = { openAllPasswords() },
                                 onNavigateToSecurity = { selectTab(TabItem.SECURITY) },
                                 onPasswordClick = { id ->
-                                    uiState = uiState.copy(
-                                        route = MainRoute.EditPassword(
-                                            passwordId = id,
-                                            initialPassword = passwords.find { it.id == id }
-                                        )
-                                    )
+                                    passwords.find { it.id == id }?.let { item ->
+                                        uiState = uiState.copy(passwordDetails = item)
+                                    }
                                 },
                                 onAddPassword = { uiState = uiState.copy(route = MainRoute.EditPassword(null)) },
+                                onImportPasswords = fileActions.launchImportPicker,
+                                onLockVault = onLockVault.takeIf { preferencesManager?.hasMasterPassword == true },
                                 isLoading = isHomeLoading,
                                 errorMessage = homeErrorMessage,
                                 onRetry = onRetryData,
@@ -618,6 +622,7 @@ fun MainContainer(
                                 currentLanguage = displayedLanguage,
                                 themeColors = themeColors,
                                 preferencesManager = preferencesManager,
+                                operationState = cloudOperationState,
                                 localItemCount = passwordCount,
                                 loadAllPasswords = loadAllPasswords,
                                 replaceVaultPasswords = { restored ->
@@ -633,6 +638,20 @@ fun MainContainer(
             }
         }
     }
+        uiState.passwordDetails?.let { item ->
+            PasswordDetailsSheet(
+                password = item,
+                currentLanguage = displayedLanguage,
+                onDismiss = { uiState = uiState.copy(passwordDetails = null) },
+                onEdit = {
+                    uiState = uiState.copy(
+                        passwordDetails = null,
+                        route = MainRoute.EditPassword(item.id, item, uiState.route)
+                    )
+                }
+            )
+        }
+        SnackbarHost(snackbarHost, Modifier.align(Alignment.TopCenter).statusBarsPadding())
         MainOverlayLayer(
             state = overlayState,
             currentLanguage = displayedLanguage,

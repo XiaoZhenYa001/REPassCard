@@ -10,16 +10,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.mapLatest
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 class PasswordRepository(private val passwordDao: PasswordDao) {
     companion object {
         const val PASSWORD_PAGE_SIZE = 40
-        const val HOME_RECENT_LIMIT = 30
+        private const val HOME_RECENT_LIMIT = 5
+        private const val HOME_FILTERED_LIMIT = 20
     }
     
-    val recentPasswords: Flow<List<PasswordItem>> = passwordDao.getRecentPasswords(HOME_RECENT_LIMIT).map { entities ->
+    private val recentPasswords: Flow<List<PasswordItem>> = passwordDao.getRecentPasswords(HOME_RECENT_LIMIT).map { entities ->
         entities.map { it.toPasswordItem() }
     }
 
@@ -37,17 +37,17 @@ class PasswordRepository(private val passwordDao: PasswordDao) {
 
     val categories: Flow<List<String>> = passwordDao.getCategories().map(PasswordCategories::availableKeys)
 
-    fun getHomePasswords(query: String, category: String?): Flow<List<PasswordItem>> = when {
-        query.isNotBlank() -> searchPasswords(query, category)
+    fun getHomePasswords(query: PasswordSearch, category: String?): Flow<List<PasswordItem>> = when {
+        query.keyword.isNotEmpty() -> searchPasswords(query, category)
         category != null -> getPasswordsByCategory(category)
         else -> recentPasswords
     }
 
     val securityStats: Flow<PasswordSecurityStats> = healthSnapshot.map { it.stats }
 
-    fun getPagedPasswords(query: String, category: String? = null): Flow<PagingData<PasswordItem>> {
-        val normalizedQuery = query.trim()
-        val parsedSearch = PasswordSearchSyntax.parse(normalizedQuery)
+    fun getPagedPasswords(query: PasswordSearch, category: String? = null): Flow<PagingData<PasswordItem>> {
+        val categories = PasswordCategories.aliases(category)
+        val matches = query.matchedCategories()
         return Pager(
             config = PagingConfig(
                 pageSize = PASSWORD_PAGE_SIZE,
@@ -56,27 +56,15 @@ class PasswordRepository(private val passwordDao: PasswordDao) {
                 enablePlaceholders = false
             ),
             pagingSourceFactory = {
-                when {
-                    normalizedQuery.isBlank() -> passwordDao.getPagedPasswords("", "", "%%", category != null, PasswordCategories.aliases(category), listOf(""))
-                    parsedSearch.keyword.isBlank() -> passwordDao.getEmptyPagedPasswords()
-                    parsedSearch.field != null -> passwordDao.getPagedPasswordsByField(
-                        field = parsedSearch.field.column,
-                        query = parsedSearch.keyword,
-                        prefix = parsedSearch.prefix,
-                        contains = parsedSearch.contains,
-                        filterCategory = category != null,
-                        categories = PasswordCategories.aliases(category),
-                        matchedCategories = PasswordCategories.searchAliases(parsedSearch.keyword)
-                    )
-                    else -> passwordDao.getPagedPasswords(
-                        query = parsedSearch.keyword,
-                        prefix = parsedSearch.prefix,
-                        contains = parsedSearch.contains,
-                        filterCategory = category != null,
-                        categories = PasswordCategories.aliases(category),
-                        matchedCategories = PasswordCategories.searchAliases(parsedSearch.keyword)
-                    )
-                }
+                passwordDao.getPagedPasswords(
+                    field = query.field?.column,
+                    query = query.keyword,
+                    prefix = query.prefix,
+                    contains = query.contains,
+                    filterCategory = category != null,
+                    categories = categories,
+                    matchedCategories = matches
+                )
             }
         ).flow.map { pagingData ->
             pagingData.map { it.toPasswordItem() }
@@ -84,39 +72,28 @@ class PasswordRepository(private val passwordDao: PasswordDao) {
     }
     
     fun getPasswordsByCategory(category: String): Flow<List<PasswordItem>> {
-        return passwordDao.getPasswordsByCategory(PasswordCategories.aliases(category), 20).map { entities ->
+        return passwordDao.getPasswordsByCategory(PasswordCategories.aliases(category), HOME_FILTERED_LIMIT).map { entities ->
             entities.map { it.toPasswordItem() }
         }
     }
     
-    fun searchPasswords(query: String, category: String? = null): Flow<List<PasswordItem>> {
-        val parsedSearch = PasswordSearchSyntax.parse(query)
-        if (parsedSearch.keyword.isBlank()) return flowOf(emptyList())
-
-        val source = if (parsedSearch.field != null) {
-            passwordDao.searchPasswordsByField(
-                field = parsedSearch.field.column,
-                query = parsedSearch.keyword,
-                prefix = parsedSearch.prefix,
-                contains = parsedSearch.contains,
-                filterCategory = category != null,
-                categories = PasswordCategories.aliases(category),
-                matchedCategories = PasswordCategories.searchAliases(parsedSearch.keyword)
-            )
-        } else {
-            passwordDao.searchPasswords(
-                query = parsedSearch.keyword,
-                prefix = parsedSearch.prefix,
-                contains = parsedSearch.contains,
-                filterCategory = category != null,
-                categories = PasswordCategories.aliases(category),
-                matchedCategories = PasswordCategories.searchAliases(parsedSearch.keyword)
-            )
-        }
-        return source.map { entities ->
+    private fun searchPasswords(query: PasswordSearch, category: String?): Flow<List<PasswordItem>> {
+        return passwordDao.searchPasswords(
+            field = query.field?.column,
+            query = query.keyword,
+            prefix = query.prefix,
+            contains = query.contains,
+            filterCategory = category != null,
+            categories = PasswordCategories.aliases(category),
+            matchedCategories = query.matchedCategories(),
+            limit = HOME_FILTERED_LIMIT
+        ).map { entities ->
             entities.map { it.toPasswordItem() }
         }
     }
+
+    private fun PasswordSearch.matchedCategories(): List<String> =
+        if (keyword.isEmpty()) listOf("") else PasswordCategories.searchAliases(keyword)
 
     suspend fun getPasswordById(id: String): PasswordItem? {
         return passwordDao.getPasswordById(id)?.toPasswordItem()

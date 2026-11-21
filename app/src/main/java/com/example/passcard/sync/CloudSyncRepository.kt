@@ -5,31 +5,47 @@ import com.example.passcard.crypto.VaultBackupManager
 import com.example.passcard.crypto.VaultCrypto
 import com.example.passcard.crypto.VaultEncFile
 import com.example.passcard.crypto.ImportedVault
+import com.example.passcard.data.AutomaticBackupKeyStore
 import com.example.passcard.data.CloudSyncSnapshot
 import com.example.passcard.data.PasswordEntity
+import com.example.passcard.util.AutoUploadFrequency
+import com.example.passcard.util.CloudConnection
 import com.example.passcard.util.PreferencesManager
+import com.example.passcard.util.SyncSecurityMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-class CloudSyncRepository(
+internal class CloudSyncRepository(
     private val context: Context,
     private val preferencesManager: PreferencesManager,
-    private val client: CloudStorageClient? = null,
+    private val connection: CloudConnection? = null,
     private val vaultBackupManager: VaultBackupManager = VaultBackupManager(context = context)
 ) {
+    private val client = connection?.let {
+        S3CloudStorage(it.endpoint, it.region, it.bucket, it.accessKey, it.secretKey, it.sessionToken)
+    }
+
     var lastRestoreWarnings: List<String> = emptyList()
         private set
 
     private fun transfer() = CloudVaultTransfer(requireNotNull(client) { "请先完成云端存储配置。" },
-        preferencesManager.objectPrefix, JsonCloudVaultCodec)
+        requireNotNull(connection).objectPrefix, JsonCloudVaultCodec)
 
-    suspend fun testConnection(): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun verifyAndSaveConnection(): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val storage = requireNotNull(client) { "请先完成云端存储配置。" }
+            val draft = requireNotNull(connection)
             storage.testConnection().getOrThrow()
-            storage.verifyCreateOnlyWrites(preferencesManager.objectPrefix).getOrThrow()
+            storage.verifyCreateOnlyWrites(draft.objectPrefix).getOrThrow()
+            VaultMutationGate.run {
+                if (preferencesManager.saveVerifiedCloudConnection(draft)) {
+                    AutomaticBackupKeyStore.clear(context)
+                    // The committed OFF preference protects against any already-scheduled worker.
+                    runCatching { AutomaticBackupScheduler.reconcile(context, AutoUploadFrequency.OFF) }
+                }
+            }
         }
     }
 
@@ -50,6 +66,7 @@ class CloudSyncRepository(
         replaceLocalVault: suspend (List<PasswordEntity>) -> Unit
     ): Result<List<PasswordEntity>> = withContext(Dispatchers.IO) {
         runCatching { VaultMutationGate.run {
+            if (summary.source == VaultBackupSource.CLOUD) ensureActiveConnection()
             var restoredRevision = 0L
             val backupCurrent: suspend () -> Unit = {
                 saveLocalRollback(currentLocalPasswords, backupPassword, deviceId, deviceName)
@@ -121,6 +138,7 @@ class CloudSyncRepository(
     /** Verifies the current remote backup without uploading, restoring, or materializing icons. */
     suspend fun verifyBackupPassword(backupPassword: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
+            ensureActiveConnection()
             val remote = transfer().readRemote()
             val vault = requireNotNull(remote.vault) { "云端还没有备份，请先手动上传一次。" }
             vaultBackupManager.verifyBackupPassword(String(vault.bytes, Charsets.UTF_8), backupPassword)
@@ -133,10 +151,14 @@ class CloudSyncRepository(
         deviceId: String,
         deviceName: String,
         userConfirmedEmptyOverwrite: Boolean,
-        loadPasswords: (suspend () -> List<PasswordEntity>)? = null
+        loadPasswords: (suspend () -> List<PasswordEntity>)? = null,
+        automatic: Boolean = false
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching { VaultMutationGate.runWithSnapshot(
-            loadSnapshot = { loadPasswords?.invoke() ?: passwords }
+            loadSnapshot = {
+                ensureActiveConnection(automatic)
+                loadPasswords?.invoke() ?: passwords
+            }
         ) { latestPasswords ->
             val uploaded = transfer().upload(
                 localRevision = preferencesManager.vaultRevision,
@@ -167,6 +189,7 @@ class CloudSyncRepository(
         replaceLocalVault: suspend (List<PasswordEntity>) -> Unit
     ): Result<List<PasswordEntity>> = withContext(Dispatchers.IO) {
         runCatching { VaultMutationGate.run {
+            ensureActiveConnection()
             val imported = transfer().restoreVault(
                 decodeVault = { bytes ->
                     decodeVault(bytes, backupPassword)
@@ -186,7 +209,18 @@ class CloudSyncRepository(
             imported.passwords
         } }
     }
+
+    private fun ensureActiveConnection(automatic: Boolean = false) {
+        if (connection == null || !preferencesManager.hasVerifiedCloudConnection ||
+            preferencesManager.readCloudConnection() != connection ||
+            (automatic && (preferencesManager.autoUploadFrequency == AutoUploadFrequency.OFF ||
+                preferencesManager.syncSecurityMode != SyncSecurityMode.CONVENIENCE))) {
+            throw CloudConnectionChangedException()
+        }
+    }
 }
+
+internal class CloudConnectionChangedException : IllegalStateException()
 
 /** V3 commits publish immutable vaults by sequence; older manifests remain read compatible. */
 internal object JsonCloudVaultCodec : CloudVaultCodec {

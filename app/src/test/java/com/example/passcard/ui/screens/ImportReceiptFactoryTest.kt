@@ -39,4 +39,11 @@ class ImportReceiptFactoryTest {
         assertEquals("2", receipt.primaryValue)
         assertEquals("Imported", receipt.primaryLabel)
     }
+
+    @Test fun resultIncludesDuplicatesSkippedBeforeAndDuringImport() {
+        val receipt = buildImportDoneReceipt(28, 1, 2, 29, 250, AppLanguage.CHINESE, skippedInPreview = 3)
+        assertEquals("28 条密码已写入保险库", receipt.title)
+        assertEquals("跳过 4 条重复 · 2 条需检查", receipt.description)
+        assertEquals(ImportReceiptActionType.SHOW_ISSUES, receipt.secondaryAction)
+    }
 }

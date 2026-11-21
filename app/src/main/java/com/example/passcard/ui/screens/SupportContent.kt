@@ -163,18 +163,18 @@ fun SearchHelpContent(
         PrivacySection(
             title = if (isZh) "搜索范围与排序" else "Search scope and order",
             content = if (isZh) {
-                "搜索覆盖整个保险库，并保留当前分类筛选。首页展示部分结果，点击查看全部可继续浏览完整结果。内置分类支持中英文检索。普通搜索按名称、用户名、手机号、邮箱、密码、分类、备注排序；同一字段内优先完全匹配，其次开头匹配，最后包含匹配。"
+                "搜索覆盖整个保险库，并保留当前分类筛选。首页展示部分结果，点击查看全部可继续浏览完整结果。内置分类支持中英文检索。普通搜索按名称、账号、手机号、邮箱、密码、分类、备注、网址排序。同一字段内优先完全匹配，其次开头匹配，最后包含匹配。"
             } else {
-                "Search covers your entire vault within the selected category. View all opens the full results. Built-in categories support Chinese and English search. Results rank by name, username, phone, email, password, category, then note; exact matches precede prefix and contains matches."
+                "Search covers your entire vault within the selected category. View all opens the full results. Built-in categories support Chinese and English search. Results rank by name, username, phone, email, password, category, note, and website. Exact matches precede prefix and contains matches."
             },
             themeColors = themeColors
         )
         PrivacySection(
             title = if (isZh) "字段检索" else "Field Search",
             content = if (isZh) {
-                "输入 /t 字段 关键词 可以只搜索指定字段。例如：/t 名称 微信、/t 用户名 alex、/t 手机 138、/t 邮箱 gmail、/t 分类 工作、/t 备注 备用。"
+                "点搜索框下方的名称、账号或网址即可限定搜索范围。再次点选中的标签可以移除。也可以用 /t 字段 关键词 查找其他字段，例如 /t 邮箱 gmail 或 /t 备注 备用。"
             } else {
-                "Use /t field keyword to search one field only. Examples: /t name wechat, /t username alex, /t phone 138, /t email gmail, /t category work, /t note backup."
+                "Tap Name, Account, or Website below the search box to narrow the search. Tap the selected chip again to remove it. Use /t field keyword for other fields, such as /t email gmail or /t note backup."
             },
             themeColors = themeColors
         )

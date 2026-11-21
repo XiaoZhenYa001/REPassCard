@@ -20,6 +20,7 @@ class PassCardApp : Application() {
             val preferences = PreferencesManager(this@PassCardApp)
             val frequency = preferences.autoUploadFrequency
             val eligible = frequency != AutoUploadFrequency.OFF &&
+                preferences.hasVerifiedCloudConnection &&
                 preferences.syncSecurityMode == SyncSecurityMode.CONVENIENCE &&
                 AutomaticBackupKeyStore.hasKey(this@PassCardApp)
             AutomaticBackupScheduler.reconcile(

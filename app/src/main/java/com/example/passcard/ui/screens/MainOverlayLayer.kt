@@ -30,8 +30,6 @@ data class MainOverlayUiState(
     val languageDropdownOffset: IntOffset,
     val languageDropdownSize: IntSize,
     val showExportFormatPicker: Boolean,
-    val isImportBusy: Boolean,
-    val isExportBusy: Boolean,
     val fileOperationStage: FileOperationStage?
 )
 
@@ -85,20 +83,21 @@ fun MainOverlayLayer(
         onDismiss = onDismissExportPicker
     )
 
-    if (state.isImportBusy || state.isExportBusy) {
+    val stage = state.fileOperationStage
+    if (stage != null) {
         BackHandler {}
-        FileBusyOverlay(currentLanguage, state.fileOperationStage)
+        FileBusyOverlay(currentLanguage, stage)
     }
 }
 
 @Composable
-private fun FileBusyOverlay(currentLanguage: AppLanguage, stage: FileOperationStage?) {
+private fun FileBusyOverlay(currentLanguage: AppLanguage, stage: FileOperationStage) {
     val colors = LocalThemeColors.current
     val zh = currentLanguage == AppLanguage.CHINESE
     val message = when (stage) {
         FileOperationStage.IMPORTING -> if (zh) "正在保存所选记录…" else "Saving selected records…"
         FileOperationStage.EXPORTING -> if (zh) "正在准备导出文件…" else "Preparing your export…"
-        else -> if (zh) "正在读取并检查文件…" else "Reading and checking the file…"
+        FileOperationStage.PARSING_IMPORT -> if (zh) "正在读取并检查文件…" else "Reading and checking the file…"
     }
     Dialog(
         onDismissRequest = {},

@@ -10,10 +10,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -24,9 +27,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.VpnKey
@@ -34,7 +40,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,8 +55,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.passcard.data.PasswordSearch
-import com.example.passcard.data.PasswordSearchField
-import com.example.passcard.data.PasswordSearchSyntax
 import com.example.passcard.data.PasswordCategories
 import com.example.passcard.data.PasswordSecurityStats
 import com.example.passcard.ui.components.LoadingIndicator
@@ -75,7 +82,7 @@ import com.example.passcard.ui.theme.appleSurface
 fun HomeContent(
     passwords: PasswordListSnapshot,
     selectedCategory: String?,
-    searchQuery: String,
+    searchQuery: PasswordSearch,
     currentLanguage: AppLanguage,
     welcomeText: String,
     searchPlaceholder: String,
@@ -85,12 +92,14 @@ fun HomeContent(
     recentText: String,
     viewAllText: String,
     onCategorySelected: (String?) -> Unit,
-    onSearchQueryChange: (String) -> Unit,
+    onSearchQueryChange: (PasswordSearch) -> Unit,
     onNavigateToAllPasswords: () -> Unit,
     onOpenAllPasswords: () -> Unit,
     onNavigateToSecurity: () -> Unit,
     onPasswordClick: (String) -> Unit,
     onAddPassword: () -> Unit,
+    onImportPasswords: (() -> Unit)? = null,
+    onLockVault: (() -> Unit)? = null,
     isLoading: Boolean = false,
     errorMessage: String? = null,
     onRetry: () -> Unit = {},
@@ -101,103 +110,133 @@ fun HomeContent(
     val themeColors = LocalThemeColors.current
     val isZh = currentLanguage == AppLanguage.CHINESE
     val passwordItems = passwords.items
-    val isSearching = searchQuery.isNotBlank()
+    var searchFocused by remember { mutableStateOf(false) }
+    val isSearching = searchQuery.keyword.isNotBlank()
     val isFiltering = isSearching || selectedCategory != null
-    val parsedSearch = remember(searchQuery) { PasswordSearchSyntax.parse(searchQuery) }
-    val filteredPasswords = remember(passwordItems, selectedCategory, searchQuery, parsedSearch) {
-        passwordItems.asSequence().filter { item ->
-            val matchCategory = selectedCategory == null || PasswordCategories.matches(item.category, selectedCategory)
-            val matchSearch = searchQuery.isBlank() || item.matchesPasswordSearch(parsedSearch)
-            matchCategory && matchSearch
-        }.take(if (isFiltering) 20 else 5).toList()
-    }
+    val compactSearch = isSearching || (searchFocused && WindowInsets.isImeVisible)
+    val emptyVault = !isFiltering && !searchFocused && !isLoading && errorMessage == null &&
+        passwordCount == 0 && passwordItems.isEmpty()
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .statusBarsPadding(),
+            .statusBarsPadding()
+            .imePadding(),
         state = scrollState,
         contentPadding = PaddingValues(horizontal = Spacing20, vertical = Spacing20)
     ) {
-        item(key = "home_header", contentType = "header") {
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing4)) {
-                Text(text = welcomeText, style = MaterialTheme.typography.bodyMedium, color = themeColors.onSurfaceVariant)
-                Text(
-                    text = if (isZh) "我的保险库" else "My Vault",
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = themeColors.onBackground
-                )
+        if (!compactSearch) {
+            item(key = "home_header", contentType = "header") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(Spacing4)
+                    ) {
+                        Text(text = welcomeText, style = MaterialTheme.typography.bodyMedium, color = themeColors.onSurfaceVariant)
+                        Text(
+                            text = if (isZh) "我的保险库" else "My Vault",
+                            style = MaterialTheme.typography.headlineLarge,
+                            color = themeColors.onBackground
+                        )
+                    }
+                    if (onLockVault != null) {
+                        IconButton(onClick = onLockVault) {
+                            Icon(
+                                Icons.Outlined.Lock,
+                                contentDescription = if (isZh) "立即锁定" else "Lock now",
+                                tint = themeColors.primary
+                            )
+                        }
+                    }
+                }
             }
         }
 
-        item(key = "header_search_spacing", contentType = "spacing") { Spacer(Modifier.height(Spacing24)) }
-        item(key = "home_search", contentType = "search") {
-            PasswordSearchBar(value = searchQuery, onValueChange = onSearchQueryChange,
-                placeholder = searchPlaceholder, isChinese = isZh)
-        }
-
-        item(key = "search_metrics_spacing", contentType = "spacing") { Spacer(Modifier.height(Spacing24)) }
-        item(key = "home_metrics", contentType = "metrics") {
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val singleColumn = maxWidth < 280.dp * LocalDensity.current.fontScale
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing12),
-                    verticalArrangement = Arrangement.spacedBy(Spacing12),
-                    maxItemsInEachRow = if (singleColumn) 1 else 2
-                ) {
-                    HomeMetricCard(
-                        value = if (isLoading && passwordCount == 0) "—" else passwordCount.toString(),
-                        label = if (isZh) "所有密码" else "All passwords",
-                        icon = Icons.Outlined.VpnKey,
-                        iconColor = IconBgBlue,
-                        onClick = onOpenAllPasswords,
-                        modifier = Modifier.weight(1f)
-                    )
-                    HomeMetricCard(
-                        value = if (!securityStats.hasScore || isHealthLoading || healthErrorMessage != null) "—" else securityStats.score.toString(),
-                        valueSuffix = if (securityStats.hasScore && !isHealthLoading && healthErrorMessage == null) "/ 100" else null,
-                        label = if (isZh) "密码健康" else "Password health",
-                        icon = Icons.Outlined.Shield,
-                        iconColor = themeColors.primary,
-                        onClick = onNavigateToSecurity,
-                        modifier = Modifier.weight(1f)
+        if (!emptyVault) {
+            item(key = "home_search", contentType = "search") {
+                Column {
+                    if (!compactSearch) Spacer(Modifier.height(Spacing24))
+                    PasswordSearchBar(
+                        value = searchQuery,
+                        onValueChange = onSearchQueryChange,
+                        placeholder = searchPlaceholder,
+                        isChinese = isZh,
+                        onFocusChanged = { searchFocused = it }
                     )
                 }
             }
         }
 
+        if (!compactSearch && !emptyVault) {
+            item(key = "search_metrics_spacing", contentType = "spacing") { Spacer(Modifier.height(Spacing24)) }
+            item(key = "home_metrics", contentType = "metrics") {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val singleColumn = maxWidth < 280.dp * LocalDensity.current.fontScale
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing12),
+                        verticalArrangement = Arrangement.spacedBy(Spacing12),
+                        maxItemsInEachRow = if (singleColumn) 1 else 2
+                    ) {
+                        HomeMetricCard(
+                            value = if (isLoading && passwordCount == 0) "—" else passwordCount.toString(),
+                            label = if (isZh) "所有密码" else "All passwords",
+                            icon = Icons.Outlined.VpnKey,
+                            iconColor = IconBgBlue,
+                            onClick = onOpenAllPasswords,
+                            modifier = Modifier.weight(1f)
+                        )
+                        HomeMetricCard(
+                            value = if (!securityStats.hasScore || isHealthLoading || healthErrorMessage != null) "—" else securityStats.score.toString(),
+                            valueSuffix = if (securityStats.hasScore && !isHealthLoading && healthErrorMessage == null) "/ 100" else null,
+                            label = if (isZh) "密码健康" else "Password health",
+                            icon = Icons.Outlined.Shield,
+                            iconColor = themeColors.primary,
+                            onClick = onNavigateToSecurity,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+
         if (availableCategories.isNotEmpty() || selectedCategory != null) {
-            item(key = "metrics_categories_spacing", contentType = "spacing") { Spacer(Modifier.height(Spacing16)) }
+            item(key = "metrics_categories_spacing", contentType = "spacing") {
+                Spacer(Modifier.height(if (compactSearch) Spacing4 else Spacing16))
+            }
             item(key = "home_categories", contentType = "categories") {
                 CategoryTagRow(categories = availableCategories, selectedCategory = selectedCategory,
                     onCategorySelected = onCategorySelected, isChinese = isZh)
             }
         }
 
-        item(key = "categories_results_spacing", contentType = "spacing") { Spacer(Modifier.height(Spacing24)) }
-        item(key = "home_results_header", contentType = "results_header") {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing12), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = if (isSearching) {
-                        if (isZh) "搜索结果" else "Search Results"
-                    } else if (selectedCategory != null) {
-                        PasswordCategories.label(selectedCategory, isZh)
-                    } else {
-                        recentText
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    color = themeColors.onBackground,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                TextButton(onClick = onNavigateToAllPasswords) {
+        if (!emptyVault) {
+            item(key = "categories_results_spacing", contentType = "spacing") {
+                Spacer(Modifier.height(if (compactSearch) Spacing4 else Spacing24))
+            }
+            item(key = "home_results_header", contentType = "results_header") {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing12), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = viewAllText,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.W700),
-                        color = themeColors.primary
+                        text = if (isSearching) {
+                            if (isZh) "搜索结果" else "Search Results"
+                        } else if (selectedCategory != null) {
+                            PasswordCategories.label(selectedCategory, isZh)
+                        } else {
+                            recentText
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = themeColors.onBackground,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    TextButton(onClick = onNavigateToAllPasswords) {
+                        Text(
+                            text = viewAllText,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.W700),
+                            color = themeColors.primary
+                        )
+                    }
                 }
             }
         }
@@ -221,19 +260,20 @@ fun HomeContent(
                     Modifier.fillMaxWidth().padding(vertical = Spacing16), compact = true)
             }
         }
-        if (filteredPasswords.isEmpty() && !isLoading && errorMessage == null) {
+        if (passwordItems.isEmpty() && !isLoading && errorMessage == null) {
             item(key = "results_empty_spacing", contentType = "spacing") { Spacer(Modifier.height(Spacing12)) }
             item(key = "home_empty", contentType = "empty") {
                 HomeEmptyState(
                     isSearching = isFiltering,
                     isZh = isZh,
                     onAddPassword = onAddPassword,
-                    onClearFilters = { onSearchQueryChange(""); onCategorySelected(null) }
+                    onImportPasswords = if (emptyVault) onImportPasswords else null,
+                    onClearFilters = { onSearchQueryChange(PasswordSearch()); onCategorySelected(null) }
                 )
             }
         } else {
             itemsIndexed(
-                items = filteredPasswords,
+                items = passwordItems,
                 key = { _, password -> password.id },
                 contentType = { _, _ -> "password" }
             ) { index, password ->
@@ -246,35 +286,12 @@ fun HomeContent(
                     iconValue = password.iconValue,
                     copyContentDescription = if (isZh) "复制密码" else "Copy password",
                     copiedToastMessage = if (isZh) "已复制密码" else "Password copied",
+                    copyFailedMessage = if (isZh) "无法复制" else "Could not copy",
                     onClick = { onPasswordClick(password.id) },
                     modifier = Modifier.padding(top = if (index == 0) Spacing12 else Spacing10)
                 )
             }
         }
-    }
-}
-
-internal fun PasswordItem.matchesPasswordSearch(search: PasswordSearch): Boolean {
-    val keyword = search.keyword
-    if (keyword.isBlank()) return false
-    val matchesCategory = category.contains(keyword, ignoreCase = true) ||
-        PasswordCategories.searchAliases(keyword).any { PasswordCategories.matches(category, it) }
-
-    return when (search.field) {
-        PasswordSearchField.NAME -> name.contains(keyword, ignoreCase = true)
-        PasswordSearchField.USERNAME -> username.contains(keyword, ignoreCase = true)
-        PasswordSearchField.PHONE -> phone.contains(keyword, ignoreCase = true)
-        PasswordSearchField.EMAIL -> email.contains(keyword, ignoreCase = true)
-        PasswordSearchField.PASSWORD -> password.contains(keyword, ignoreCase = true)
-        PasswordSearchField.CATEGORY -> matchesCategory
-        PasswordSearchField.NOTE -> note.contains(keyword, ignoreCase = true)
-        null -> name.contains(keyword, ignoreCase = true) ||
-            username.contains(keyword, ignoreCase = true) ||
-            phone.contains(keyword, ignoreCase = true) ||
-            email.contains(keyword, ignoreCase = true) ||
-            password.contains(keyword, ignoreCase = true) ||
-            matchesCategory ||
-            note.contains(keyword, ignoreCase = true)
     }
 }
 
@@ -354,6 +371,7 @@ private fun HomeEmptyState(
     isSearching: Boolean,
     isZh: Boolean,
     onAddPassword: () -> Unit,
+    onImportPasswords: (() -> Unit)?,
     onClearFilters: () -> Unit
 ) {
     val themeColors = LocalThemeColors.current
@@ -384,23 +402,19 @@ private fun HomeEmptyState(
             color = themeColors.onBackground,
             textAlign = TextAlign.Center
         )
-        Text(
-            text = if (isSearching) {
-                if (isZh) "试试其他关键词或分类。" else "Try another keyword or category."
-            } else {
-                if (isZh) "点击下方添加按钮创建第一条记录。" else "Tap add below to create your first item."
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = themeColors.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
-        TextButton(onClick = if (isSearching) onClearFilters else onAddPassword) {
-            Text(
-                text = if (isSearching) { if (isZh) "清除筛选" else "Clear filters" }
-                    else { if (isZh) "添加密码" else "Add password" },
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.W700),
-                color = themeColors.primary
-            )
+        if (isSearching) {
+            TextButton(onClick = onClearFilters) {
+                Text(if (isZh) "清除筛选" else "Clear filters")
+            }
+        } else {
+            FilledTonalButton(onClick = onAddPassword) {
+                Text(if (isZh) "添加第一条密码" else "Add your first password")
+            }
+            if (onImportPasswords != null) {
+                TextButton(onClick = onImportPasswords) {
+                    Text(if (isZh) "导入已有记录" else "Import existing passwords")
+                }
+            }
         }
     }
 }

@@ -31,6 +31,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
@@ -54,7 +56,9 @@ fun SearchBar(
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     placeholder: String = "搜索密码...",
-    clearContentDescription: String = "清空搜索"
+    clearContentDescription: String = "清空搜索",
+    focusRequester: FocusRequester = remember { FocusRequester() },
+    onFocusChanged: (Boolean) -> Unit = {}
 ) {
     val themeColors = rememberThemeColors()
     val focusManager = LocalFocusManager.current
@@ -105,7 +109,11 @@ fun SearchBar(
                     .weight(1f)
                     .padding(vertical = 12.dp)
                     .semantics { contentDescription = placeholder }
-                    .onFocusChanged { focused = it.isFocused },
+                    .focusRequester(focusRequester)
+                    .onFocusChanged {
+                        focused = it.isFocused
+                        onFocusChanged(it.isFocused)
+                    },
                 textStyle = textStyle,
                 cursorBrush = SolidColor(themeColors.primary),
                 singleLine = true,

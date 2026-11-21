@@ -100,6 +100,8 @@ class MainActivity : FragmentActivity() {
                             } else {
                                 MainScreen(
                                     navigationState = viewModel.navigationState,
+                                    cloudOperationState = viewModel.cloudOperationState,
+                                    onLockVault = sessionState::lockVault,
                                     preferencesManager = preferencesManager,
                                     currentTheme = themeMode,
                                     onThemeChanged = refreshPreferencesState,

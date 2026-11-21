@@ -45,6 +45,7 @@ class PreferencesManager(context: Context) {
         private const val KEY_S3_SECRET_KEY_IV = "s3_secret_key_iv"
         private const val KEY_S3_SESSION_TOKEN_ENCRYPTED = "s3_session_token_encrypted"
         private const val KEY_S3_SESSION_TOKEN_IV = "s3_session_token_iv"
+        private const val KEY_VERIFIED_CLOUD_CONNECTION = "verified_cloud_connection"
         private const val KEY_VAULT_REVISION = "vault_revision"
         private const val KEY_LAST_SYNCED_CLOUD_VAULT_REVISION = "last_synced_cloud_vault_revision"
         private const val KEY_LAST_CLOUD_UPDATED_AT = "last_cloud_updated_at"
@@ -164,60 +165,50 @@ class PreferencesManager(context: Context) {
         }.getOrDefault(SyncSecurityMode.MAXIMUM_SECURITY)
         set(value) = prefs.edit { putString(KEY_SYNC_SECURITY_MODE, value.name) }
 
-    var objectPrefix: String
-        get() = normalizePrefix(prefs.getString(KEY_OBJECT_PREFIX, "repasscard/") ?: "repasscard/")
-        set(value) = prefs.edit { putString(KEY_OBJECT_PREFIX, normalizePrefix(value)) }
+    val hasVerifiedCloudConnection: Boolean
+        get() = prefs.getBoolean(KEY_VERIFIED_CLOUD_CONNECTION, false)
 
-    var s3Endpoint: String
-        get() = prefs.getString(KEY_S3_ENDPOINT, "") ?: ""
-        set(value) = prefs.edit { putString(KEY_S3_ENDPOINT, value.trim()) }
+    internal fun readCloudConnection(): CloudConnection = CloudConnection(
+        endpoint = prefs.getString(KEY_S3_ENDPOINT, "").orEmpty(),
+        region = prefs.getString(KEY_S3_REGION, "").orEmpty(),
+        bucket = prefs.getString(KEY_S3_BUCKET, "").orEmpty(),
+        accessKey = getEncryptedString(KEY_S3_ACCESS_KEY_ENCRYPTED, KEY_S3_ACCESS_KEY_IV, KEY_S3_ACCESS_KEY),
+        secretKey = getEncryptedString(KEY_S3_SECRET_KEY_ENCRYPTED, KEY_S3_SECRET_KEY_IV, KEY_S3_SECRET_KEY),
+        sessionToken = getEncryptedString(KEY_S3_SESSION_TOKEN_ENCRYPTED, KEY_S3_SESSION_TOKEN_IV, null),
+        objectPrefix = prefs.getString(KEY_OBJECT_PREFIX, "").orEmpty()
+    ).normalized()
 
-    var s3Region: String
-        get() = prefs.getString(KEY_S3_REGION, "") ?: ""
-        set(value) = prefs.edit { putString(KEY_S3_REGION, value.trim()) }
+    /** Call under the vault mutation gate after verifying the exact connection. */
+    internal fun saveVerifiedCloudConnection(value: CloudConnection): Boolean {
+        val previous = readCloudConnection()
+        if (hasVerifiedCloudConnection && previous == value) return false
+        val accessKey = KeystoreStringCipher.encrypt(value.accessKey)
+        val secretKey = KeystoreStringCipher.encrypt(value.secretKey)
+        val sessionToken = value.sessionToken.takeIf { it.isNotBlank() }?.let(KeystoreStringCipher::encrypt)
 
-    var s3Bucket: String
-        get() = prefs.getString(KEY_S3_BUCKET, "") ?: ""
-        set(value) = prefs.edit { putString(KEY_S3_BUCKET, value.trim()) }
-
-    var s3AccessKey: String
-        get() = getEncryptedString(
-            encryptedKey = KEY_S3_ACCESS_KEY_ENCRYPTED,
-            ivKey = KEY_S3_ACCESS_KEY_IV,
-            legacyPlaintextKey = KEY_S3_ACCESS_KEY
-        )
-        set(value) = putEncryptedString(
-            value = value.trim(),
-            encryptedKey = KEY_S3_ACCESS_KEY_ENCRYPTED,
-            ivKey = KEY_S3_ACCESS_KEY_IV,
-            legacyPlaintextKey = KEY_S3_ACCESS_KEY
-        )
-
-    var s3SecretKey: String
-        get() = getEncryptedString(
-            encryptedKey = KEY_S3_SECRET_KEY_ENCRYPTED,
-            ivKey = KEY_S3_SECRET_KEY_IV,
-            legacyPlaintextKey = KEY_S3_SECRET_KEY
-        )
-        set(value) = putEncryptedString(
-            value = value.trim(),
-            encryptedKey = KEY_S3_SECRET_KEY_ENCRYPTED,
-            ivKey = KEY_S3_SECRET_KEY_IV,
-            legacyPlaintextKey = KEY_S3_SECRET_KEY
-        )
-
-    var s3SessionToken: String
-        get() = getEncryptedString(
-            encryptedKey = KEY_S3_SESSION_TOKEN_ENCRYPTED,
-            ivKey = KEY_S3_SESSION_TOKEN_IV,
-            legacyPlaintextKey = null
-        )
-        set(value) = putEncryptedString(
-            value = value.trim(),
-            encryptedKey = KEY_S3_SESSION_TOKEN_ENCRYPTED,
-            ivKey = KEY_S3_SESSION_TOKEN_IV,
-            legacyPlaintextKey = null
-        )
+        val editor = prefs.edit()
+            .putString(KEY_S3_ENDPOINT, value.endpoint)
+            .putString(KEY_S3_REGION, value.region)
+            .putString(KEY_S3_BUCKET, value.bucket)
+            .putString(KEY_OBJECT_PREFIX, value.objectPrefix)
+            .putString(KEY_AUTO_UPLOAD_FREQUENCY, AutoUploadFrequency.OFF.name)
+            .putString(KEY_SYNC_SECURITY_MODE, SyncSecurityMode.MAXIMUM_SECURITY.name)
+            .putBoolean(KEY_VERIFIED_CLOUD_CONNECTION, true)
+            .remove(KEY_LAST_AUTO_UPLOAD_AT)
+            .remove(KEY_LAST_AUTO_UPLOAD_STATUS)
+            .remove(KEY_LAST_AUTO_UPLOAD_MESSAGE)
+        editor.putEncryptedString(accessKey, KEY_S3_ACCESS_KEY_ENCRYPTED, KEY_S3_ACCESS_KEY_IV, KEY_S3_ACCESS_KEY)
+        editor.putEncryptedString(secretKey, KEY_S3_SECRET_KEY_ENCRYPTED, KEY_S3_SECRET_KEY_IV, KEY_S3_SECRET_KEY)
+        editor.putEncryptedString(sessionToken, KEY_S3_SESSION_TOKEN_ENCRYPTED, KEY_S3_SESSION_TOKEN_IV, null)
+        if (!previous.hasSameTarget(value)) {
+            editor.remove(KEY_LAST_SYNCED_CLOUD_VAULT_REVISION)
+                .remove(KEY_LAST_CLOUD_UPDATED_AT)
+                .remove(KEY_LAST_CLOUD_ETAG)
+                .remove(KEY_LAST_LOCAL_SYNC_AT)
+        }
+        check(editor.commit()) { "无法保存已验证的云端连接。" }
+        return true
+    }
 
     var vaultRevision: Long
         get() = prefs.getLong(KEY_VAULT_REVISION, 0L)
@@ -346,12 +337,6 @@ class PreferencesManager(context: Context) {
         return enumValues<T>().firstOrNull { it.name == stored } ?: default
     }
 
-    private fun normalizePrefix(value: String): String {
-        val trimmed = value.trim().trimStart('/')
-        if (trimmed.isBlank()) return "repasscard/"
-        return if (trimmed.endsWith("/")) trimmed else "$trimmed/"
-    }
-
     private fun getEncryptedString(
         encryptedKey: String,
         ivKey: String,
@@ -376,21 +361,26 @@ class PreferencesManager(context: Context) {
         ivKey: String,
         legacyPlaintextKey: String?
     ) {
-        if (value.isBlank()) {
-            prefs.edit {
-                remove(encryptedKey)
-                remove(ivKey)
-                if (legacyPlaintextKey != null) remove(legacyPlaintextKey)
-            }
-            return
-        }
-
-        val encrypted = KeystoreStringCipher.encrypt(value)
         prefs.edit {
-            putString(encryptedKey, encrypted.ciphertext)
-            putString(ivKey, encrypted.iv)
-            if (legacyPlaintextKey != null) remove(legacyPlaintextKey)
+            putEncryptedString(value.takeIf { it.isNotBlank() }?.let(KeystoreStringCipher::encrypt),
+                encryptedKey, ivKey, legacyPlaintextKey)
         }
+    }
+
+    private fun SharedPreferences.Editor.putEncryptedString(
+        value: EncryptedString?,
+        encryptedKey: String,
+        ivKey: String,
+        legacyPlaintextKey: String?
+    ) {
+        if (value == null) {
+            remove(encryptedKey)
+            remove(ivKey)
+        } else {
+            putString(encryptedKey, value.ciphertext)
+            putString(ivKey, value.iv)
+        }
+        if (legacyPlaintextKey != null) remove(legacyPlaintextKey)
     }
 }
 

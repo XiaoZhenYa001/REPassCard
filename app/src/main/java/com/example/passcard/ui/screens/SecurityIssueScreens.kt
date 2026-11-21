@@ -2,10 +2,11 @@ package com.example.passcard.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -45,6 +47,8 @@ import com.example.passcard.data.PasswordHealthAnalyzer
 import com.example.passcard.data.PasswordAssessment
 import com.example.passcard.data.PasswordWeakReason
 import com.example.passcard.ui.components.SecurityOperationState
+import com.example.passcard.ui.components.PasswordWebsiteButton
+import com.example.passcard.ui.components.passwordWebsiteUri
 import com.example.passcard.ui.theme.LocalThemeColors
 
 @Composable
@@ -73,6 +77,7 @@ fun WeakPasswordsScreen(
         } else if (items.isEmpty()) {
             item { EmptySecurityState(if (isZh) "本地检查未发现明显弱密码" else "No obvious weak passwords found locally") }
         } else {
+            item(key = "guidance") { SecurityIssueGuidance(isZh) }
             items(items, key = { it.id }) { item ->
                 WeakPasswordRow(
                     item = item,
@@ -112,6 +117,7 @@ fun ReusedPasswordsScreen(
         } else if (groups.isEmpty()) {
             item { EmptySecurityState(if (isZh) "没有发现重复使用的密码" else "No reused passwords") }
         } else {
+            item(key = "guidance") { SecurityIssueGuidance(isZh, Modifier.padding(bottom = 12.dp)) }
             groups.forEach { group ->
                 val groupKey = group.items.minOf { it.id }
                 item(key = "reused_header:$groupKey", contentType = "reused_header") {
@@ -217,7 +223,6 @@ private fun WeakPasswordRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(themeColors.surface)
-            .clickable { onClick() }
             .padding(16.dp),
         verticalAlignment = Alignment.Top
     ) {
@@ -251,11 +256,7 @@ private fun WeakPasswordRow(
                 style = MaterialTheme.typography.bodySmall,
                 color = themeColors.error
             )
-            Text(
-                text = if (isZh) "建议使用独立的长随机密码或不相关词语组成的口令；先在对应服务更换，再更新此记录。" else "Use a unique long random password or a passphrase of unrelated words. Change it on the service, then update this record.",
-                style = MaterialTheme.typography.bodySmall,
-                color = themeColors.onSurfaceVariant
-            )
+            SecurityRecordActions(item.website, isZh, onClick)
         }
     }
 }
@@ -292,11 +293,6 @@ private fun ReusedPasswordGroupHeader(
                     style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                     color = themeColors.onBackground
                 )
-                Text(
-                    text = if (isZh) "密码内容已隐藏；为每个账户设置独立密码。" else "Password hidden. Give each account a unique password.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = themeColors.onSurfaceVariant
-                )
             }
         }
     }
@@ -328,7 +324,6 @@ private fun ReusedPasswordAccountRow(
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .clickable(onClick = onClick)
                 .padding(vertical = 8.dp, horizontal = 10.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -346,7 +341,29 @@ private fun ReusedPasswordAccountRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            SecurityRecordActions(item.website, isZh, onClick)
         }
+    }
+}
+
+@Composable
+private fun SecurityIssueGuidance(isChinese: Boolean, modifier: Modifier = Modifier) {
+    Text(
+        text = if (isChinese) "先在对应网站或应用更换密码，然后更新这里的记录。"
+            else "Change the password on each website or app, then update the record here.",
+        modifier = modifier,
+        style = MaterialTheme.typography.bodyMedium,
+        color = LocalThemeColors.current.onSurfaceVariant
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SecurityRecordActions(website: String, isChinese: Boolean, onEdit: () -> Unit) {
+    val uri = remember(website) { passwordWebsiteUri(website) }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (uri != null) PasswordWebsiteButton(uri, isChinese)
+        TextButton(onClick = onEdit) { Text(if (isChinese) "更新记录" else "Update record") }
     }
 }
 

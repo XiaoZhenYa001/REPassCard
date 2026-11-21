@@ -1,7 +1,7 @@
 package com.example.passcard.data
 
 data class PasswordSearch(
-    val keyword: String,
+    val keyword: String = "",
     val field: PasswordSearchField? = null
 ) {
     private val escapedKeyword = keyword
@@ -9,8 +9,13 @@ data class PasswordSearch(
         .replace("%", "\\%")
         .replace("_", "\\_")
 
-    val prefix: String = "$escapedKeyword%"
-    val contains: String = "%$escapedKeyword%"
+    val prefix: String get() = "$escapedKeyword%"
+    val contains: String get() = "%$escapedKeyword%"
+
+    internal fun normalized(): PasswordSearch {
+        val term = keyword.trim()
+        return if (term.isEmpty()) PasswordSearch() else copy(keyword = term)
+    }
 }
 
 enum class PasswordSearchField(val column: String) {
@@ -18,6 +23,7 @@ enum class PasswordSearchField(val column: String) {
     USERNAME("username"),
     PHONE("phone"),
     EMAIL("email"),
+    WEBSITE("website"),
     PASSWORD("password"),
     CATEGORY("category"),
     NOTE("note")
@@ -48,6 +54,7 @@ object PasswordSearchSyntax {
             "用户名", "账号", "账户", "user", "username", "account" -> PasswordSearchField.USERNAME
             "手机号", "手机", "电话", "phone", "mobile", "tel" -> PasswordSearchField.PHONE
             "邮箱", "邮件", "email", "mail" -> PasswordSearchField.EMAIL
+            "网址", "网站", "域名", "website", "url", "domain" -> PasswordSearchField.WEBSITE
             "密码", "password", "pwd" -> PasswordSearchField.PASSWORD
             "分类", "类别", "category", "tag" -> PasswordSearchField.CATEGORY
             "备注", "笔记", "note", "memo", "remark" -> PasswordSearchField.NOTE

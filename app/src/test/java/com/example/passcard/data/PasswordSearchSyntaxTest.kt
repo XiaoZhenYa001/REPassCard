@@ -24,6 +24,19 @@ class PasswordSearchSyntaxTest {
     }
 
     @Test
+    fun websiteFieldSupportsLegacyCommandAndDomainAlias() {
+        assertEquals(
+            PasswordSearch("example.test", PasswordSearchField.WEBSITE),
+            PasswordSearchSyntax.parse("/t 域名 example.test")
+        )
+    }
+
+    @Test
+    fun emptyKeywordWithSelectedFieldDoesNotChangeTheDatabaseQuery() {
+        assertEquals(PasswordSearch(), PasswordSearch(" ", PasswordSearchField.NAME).normalized())
+    }
+
+    @Test
     fun incompleteFieldQueryProducesNoResults() {
         val result = PasswordSearchSyntax.parse("/t name")
 

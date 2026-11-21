@@ -1,71 +1,91 @@
 package com.example.passcard.ui.components
 
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ArrowDropDown
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.example.passcard.data.PasswordSearch
 import com.example.passcard.data.PasswordSearchField
 import com.example.passcard.data.PasswordSearchSyntax
 
-/** A discoverable shortcut for the existing /t field search syntax. */
+private val quickFields = listOf(PasswordSearchField.NAME, PasswordSearchField.USERNAME, PasswordSearchField.WEBSITE)
+
 @Composable
-fun PasswordSearchBar(value: String, onValueChange: (String) -> Unit, placeholder: String, isChinese: Boolean) {
-    var expanded by remember { mutableStateOf(false) }
-    val selected = selectedSearchField(value)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalComposeUiApi::class)
+fun PasswordSearchBar(
+    value: PasswordSearch,
+    onValueChange: (PasswordSearch) -> Unit,
+    placeholder: String,
+    isChinese: Boolean,
+    onFocusChanged: (Boolean) -> Unit = {}
+) {
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val extraField = value.field?.takeUnless { it in quickFields }
+    val fields = if (extraField == null) quickFields else quickFields + extraField
+
     Column {
-        SearchBar(value, onValueChange, placeholder = placeholder,
-            clearContentDescription = if (isChinese) "清空搜索" else "Clear search")
-        Box {
-            TextButton(onClick = { expanded = true }) {
-                Text((if (isChinese) "搜索字段：" else "Search field: ") + searchFieldLabel(selected, isChinese))
-                Icon(Icons.Outlined.ArrowDropDown, contentDescription = null)
-            }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                (listOf<PasswordSearchField?>(null) + PasswordSearchField.entries).forEach { field ->
-                    DropdownMenuItem(
-                        text = { Text(searchFieldLabel(field, isChinese)) },
-                        onClick = {
-                            onValueChange(queryWithSearchField(value, field))
-                            expanded = false
-                        }
-                    )
+        SearchBar(
+            value = value.keyword,
+            onValueChange = { onValueChange(updateSearchKeyword(value, it)) },
+            placeholder = placeholder,
+            clearContentDescription = if (isChinese) "清空搜索" else "Clear search",
+            focusRequester = focusRequester,
+            onFocusChanged = onFocusChanged
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (field in fields) {
+                val selected = value.field == field
+                val label = searchFieldLabel(field, isChinese)
+                val actionLabel = when {
+                    selected && isChinese -> "移除搜索字段：$label"
+                    selected -> "Remove search field: $label"
+                    isChinese -> "按${label}搜索"
+                    else -> "Search by $label"
                 }
+                FilterChip(
+                    selected = selected,
+                    onClick = {
+                        onValueChange(value.copy(field = if (selected) null else field))
+                        focusRequester.requestFocus()
+                        keyboard?.show()
+                    },
+                    label = { Text(label) },
+                    trailingIcon = if (selected) ({
+                        Icon(Icons.Outlined.Close, contentDescription = null)
+                    }) else null,
+                    modifier = Modifier.semantics { onClick(label = actionLabel, action = null) }
+                )
             }
         }
     }
 }
 
-internal fun selectedSearchField(query: String): PasswordSearchField? {
-    val parsed = PasswordSearchSyntax.parse(query)
-    if (parsed.field != null) return parsed.field
-    // The parser deliberately treats an incomplete command as empty. Recognize a
-    // selected field even before the user has entered its search term.
-    val trimmed = query.trim()
-    if (!trimmed.matches(Regex("(?i)/t\\s+\\S+"))) return null
-    return PasswordSearchSyntax.parse("$trimmed placeholder").field
+internal fun updateSearchKeyword(current: PasswordSearch, keyword: String): PasswordSearch {
+    val command = PasswordSearchSyntax.parse(keyword)
+    return if (command.field != null) command else current.copy(keyword = keyword)
 }
 
-internal fun queryWithSearchField(query: String, field: PasswordSearchField?): String {
-    val keyword = if (selectedSearchField(query) != null) PasswordSearchSyntax.parse(query).keyword else query.trim()
-    return if (field == null) keyword else "/t ${field.column} $keyword"
-}
-
-private fun searchFieldLabel(field: PasswordSearchField?, isChinese: Boolean): String = when (field) {
-    null -> if (isChinese) "全部" else "All"
+private fun searchFieldLabel(field: PasswordSearchField, isChinese: Boolean): String = when (field) {
     PasswordSearchField.NAME -> if (isChinese) "名称" else "Name"
-    PasswordSearchField.USERNAME -> if (isChinese) "账号" else "Username"
+    PasswordSearchField.USERNAME -> if (isChinese) "账号" else "Account"
     PasswordSearchField.PHONE -> if (isChinese) "手机" else "Phone"
     PasswordSearchField.EMAIL -> if (isChinese) "邮箱" else "Email"
+    PasswordSearchField.WEBSITE -> if (isChinese) "网址" else "Website"
     PasswordSearchField.PASSWORD -> if (isChinese) "密码" else "Password"
     PasswordSearchField.CATEGORY -> if (isChinese) "分类" else "Category"
     PasswordSearchField.NOTE -> if (isChinese) "备注" else "Note"
