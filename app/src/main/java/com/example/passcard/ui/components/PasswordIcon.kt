@@ -1,6 +1,5 @@
 package com.example.passcard.ui.components
 
-import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -27,6 +26,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.passcard.ui.theme.LocalThemeColors
 import com.example.passcard.util.PasswordIconStorage
 import com.example.passcard.util.PasswordIconType
 import com.example.passcard.util.passwordIconPaletteIndex
@@ -137,8 +137,9 @@ private fun ImagePasswordIcon(
 
     val loaded = bitmap
     if (loaded != null) {
+        val imageBitmap = remember(loaded) { loaded.asImageBitmap() }
         Image(
-            bitmap = loaded.asImageBitmap(),
+            bitmap = imageBitmap,
             contentDescription = label,
             contentScale = ContentScale.Crop,
             modifier = modifier
@@ -163,11 +164,12 @@ private fun EmojiPasswordIcon(
     size: Dp,
     cornerRadius: Dp
 ) {
+    val themeColors = LocalThemeColors.current
     Box(
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(cornerRadius))
-            .background(Color(0xFFF2F6F9)),
+            .background(themeColors.surfaceVariant),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -186,16 +188,19 @@ fun GeneratedPasswordIcon(
     size: Dp = 40.dp,
     cornerRadius: Dp = 12.dp
 ) {
-    val colors = generatedColors(label + iconValue)
+    val brush = remember(label, iconValue) {
+        GENERATED_BRUSHES[passwordIconPaletteIndex(label + iconValue, GENERATED_BRUSHES.size)]
+    }
+    val symbol = remember(label, iconValue) { generatedSymbol(label, iconValue) }
     Box(
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(cornerRadius))
-            .background(Brush.linearGradient(colors)),
+            .background(brush),
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = generatedSymbol(label, iconValue),
+            text = symbol,
             style = MaterialTheme.typography.bodyLarge.copy(
                 fontWeight = FontWeight.W800,
                 fontSize = (size.value * 0.34f).sp
@@ -217,14 +222,11 @@ private fun generatedSymbol(label: String, iconValue: String): String {
     }
 }
 
-private fun generatedColors(seed: String): List<Color> {
-    val palettes = listOf(
-        listOf(Color(0xFF0EA5E9), Color(0xFF14B8A6)),
-        listOf(Color(0xFF2563EB), Color(0xFF7C3AED)),
-        listOf(Color(0xFF059669), Color(0xFF84CC16)),
-        listOf(Color(0xFFEA580C), Color(0xFFF59E0B)),
-        listOf(Color(0xFFDB2777), Color(0xFF7C3AED)),
-        listOf(Color(0xFF0F766E), Color(0xFF1D4ED8))
-    )
-    return palettes[passwordIconPaletteIndex(seed, palettes.size)]
-}
+private val GENERATED_BRUSHES: List<Brush> = listOf(
+    listOf(Color(0xFF0EA5E9), Color(0xFF14B8A6)),
+    listOf(Color(0xFF2563EB), Color(0xFF7C3AED)),
+    listOf(Color(0xFF059669), Color(0xFF84CC16)),
+    listOf(Color(0xFFEA580C), Color(0xFFF59E0B)),
+    listOf(Color(0xFFDB2777), Color(0xFF7C3AED)),
+    listOf(Color(0xFF0F766E), Color(0xFF1D4ED8))
+).map { Brush.linearGradient(it) }

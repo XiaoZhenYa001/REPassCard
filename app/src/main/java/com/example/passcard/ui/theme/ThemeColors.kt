@@ -44,7 +44,7 @@ data class ThemeColors(
  * 由 MainScreen 层通过 CompositionLocalProvider 注入，
  * 所有子组件通过 LocalThemeColors.current 读取颜色。
  */
-val LocalThemeColors = compositionLocalOf<ThemeColors> {
+val LocalThemeColors = staticCompositionLocalOf<ThemeColors> {
     buildThemeColors(isDark = false)
 }
 

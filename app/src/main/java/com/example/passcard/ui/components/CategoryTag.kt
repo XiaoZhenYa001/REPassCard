@@ -20,6 +20,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
@@ -38,17 +41,25 @@ fun CategoryTag(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    unselectedContainerColor: Color = Color.Unspecified
 ) {
     val themeColors = rememberThemeColors()
+    val touchInput = LocalInputModeManager.current.inputMode == InputMode.Touch
+    val idleBackground = if (unselectedContainerColor == Color.Unspecified) {
+        themeColors.surface
+    } else {
+        unselectedContainerColor
+    }
+    val animDuration = if (touchInput) MotionDuration.Fast else 0
     val background by animateColorAsState(
-        targetValue = if (selected) themeColors.primary else themeColors.surface,
-        animationSpec = tween(durationMillis = MotionDuration.Fast, easing = MotionEasing.EnterExit),
+        targetValue = if (selected) themeColors.primary else idleBackground,
+        animationSpec = tween(durationMillis = animDuration, easing = MotionEasing.EnterExit),
         label = "category_bg"
     )
     val content by animateColorAsState(
         targetValue = if (selected) themeColors.onPrimary else themeColors.onSurfaceVariant,
-        animationSpec = tween(durationMillis = MotionDuration.Fast, easing = MotionEasing.EnterExit),
+        animationSpec = tween(durationMillis = animDuration, easing = MotionEasing.EnterExit),
         label = "category_text"
     )
 

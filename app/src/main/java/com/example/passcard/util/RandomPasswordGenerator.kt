@@ -71,7 +71,7 @@ data class RandomPasswordSpec(
 
     companion object {
         const val MIN_LENGTH = 4
-        const val MAX_LENGTH = 18
+        const val MAX_LENGTH = 32
         const val DEFAULT_LENGTH = 16
     }
 }

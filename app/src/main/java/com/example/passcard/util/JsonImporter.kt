@@ -2,6 +2,7 @@ package com.example.passcard.util
 
 import android.content.Context
 import android.net.Uri
+import com.example.passcard.data.CustomFieldsCodec
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.InputStreamReader
@@ -169,7 +170,10 @@ object JsonImporter {
         sourceRow = rowNumber,
         iconType = obj.optString("iconType", "generated"),
         iconValue = obj.optString("iconValue"),
-        website = obj.optString("website")
+        website = obj.optString("website"),
+        sourceId = obj.optString("id"),
+        linkedAccountId = obj.optString("linkedAccountId"),
+        customFields = CustomFieldsCodec.decodeJsonArray(obj.optJSONArray("customFields"))
     )
 
     /** Map known field aliases, including flattened login fields from other password managers. */
@@ -185,6 +189,9 @@ object JsonImporter {
         val password = findField(flatMap, passwordKeys)
         val note = findField(flatMap, noteKeys)
         val category = findField(flatMap, categoryKeys)
+        val customFields = CustomFieldsCodec.decodeJsonArray(
+            obj.optJSONArray("customFields") ?: obj.optJSONArray("fields")
+        )
 
         return PasswordEntryCsv(
             service = service,
@@ -197,7 +204,8 @@ object JsonImporter {
             sourceRow = rowNumber,
             iconType = findField(flatMap, setOf("icontype", "icon_type", "图标类型")).ifBlank { "generated" },
             iconValue = findField(flatMap, setOf("iconvalue", "icon_value", "图标值")),
-            website = findField(flatMap, urlKeys)
+            website = findField(flatMap, urlKeys),
+            customFields = customFields
         )
     }
 
@@ -223,6 +231,7 @@ object JsonImporter {
                     }
                 }
                 is JSONArray -> {
+                    if (key == "customFields" || key == "fields") continue
                     // 处理 Bitwarden 的 uris 数组
                     if (value.length() > 0) {
                         val first = value.opt(0)

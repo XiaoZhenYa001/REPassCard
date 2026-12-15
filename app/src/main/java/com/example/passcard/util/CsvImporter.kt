@@ -2,6 +2,7 @@ package com.example.passcard.util
 
 import android.content.Context
 import android.net.Uri
+import com.example.passcard.data.CustomField
 import java.io.InputStreamReader
 import java.util.Locale
 
@@ -20,7 +21,10 @@ data class PasswordEntryCsv(
     val sourceRow: Int,
     val iconType: String = "generated",
     val iconValue: String = "",
-    val website: String = ""
+    val website: String = "",
+    val sourceId: String = "",
+    val linkedAccountId: String = "",
+    val customFields: List<CustomField> = emptyList()
 )
 
 data class ImportIssue(

@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.passcard.data.CustomField
 import com.example.passcard.ui.components.OnCredentialSurfacePaused
 import com.example.passcard.ui.components.PasswordIcon
 import com.example.passcard.ui.theme.LocalThemeColors
@@ -439,6 +440,17 @@ private fun ImportEntryItem(
                 if (entry.note.isNotBlank()) {
                     Text(entry.note, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
+                if (entry.customFields.isNotEmpty()) {
+                    Text(
+                        text = if (isZh) {
+                            "${entry.customFields.size} 个自定义字段"
+                        } else {
+                            "${entry.customFields.size} custom fields"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.primary
+                    )
+                }
             }
         }
     }
@@ -547,7 +559,10 @@ data class ImportEntry(
     val isDuplicate: Boolean = false,
     val iconType: String = "generated",
     val iconValue: String = "",
-    val website: String = ""
+    val website: String = "",
+    val sourceId: String = "",
+    val linkedAccountId: String = "",
+    val customFields: List<CustomField> = emptyList()
 )
 
 enum class ImportReceiptLevel {

@@ -23,6 +23,10 @@ class PasswordRepository(private val passwordDao: PasswordDao) {
         entities.map { it.toPasswordItem() }
     }
 
+    val allPasswords: Flow<List<PasswordItem>> = passwordDao.observeAllPasswords().map { entities ->
+        entities.map { it.toPasswordItem() }
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     val healthSnapshot: Flow<PasswordHealthSnapshot> = passwordDao.observeAllPasswords().mapLatest { entities ->
         withContext(Dispatchers.Default) {
@@ -120,11 +124,11 @@ class PasswordRepository(private val passwordDao: PasswordDao) {
     }
     
     suspend fun deletePassword(item: PasswordItem) {
-        passwordDao.deletePassword(item.toPasswordEntity())
+        passwordDao.deletePasswordAndClearLinks(item.id)
     }
     
     suspend fun deletePasswordById(id: String) {
-        passwordDao.deletePasswordById(id)
+        passwordDao.deletePasswordAndClearLinks(id)
     }
     
     suspend fun deleteAllPasswords() {

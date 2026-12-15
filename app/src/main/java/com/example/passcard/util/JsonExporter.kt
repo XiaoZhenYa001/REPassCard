@@ -1,5 +1,6 @@
 package com.example.passcard.util
 
+import com.example.passcard.data.CustomFieldsCodec
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -26,6 +27,11 @@ object JsonExporter {
                     put("category", entry.category)
                     put("iconType", entry.iconType)
                     put("iconValue", entry.iconValue)
+                    if (entry.id.isNotBlank()) put("id", entry.id)
+                    if (entry.linkedAccountId.isNotBlank()) put("linkedAccountId", entry.linkedAccountId)
+                    if (entry.customFields.isNotEmpty()) {
+                        put("customFields", CustomFieldsCodec.toJsonArray(entry.customFields))
+                    }
                 })
             }
             put("passwords", passwordsArray)

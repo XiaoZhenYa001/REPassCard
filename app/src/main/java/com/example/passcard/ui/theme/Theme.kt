@@ -66,24 +66,6 @@ private val DarkColorScheme = darkColorScheme(
     outlineVariant = SurfaceVariantDark
 )
 
-object DarkThemeColors {
-    val Surface: Color = SurfaceDark
-    val SurfaceVariant: Color = SurfaceVariantDark
-    val OnBackground: Color = OnBackgroundDark
-    val OnSurface: Color = OnSurfaceDark
-    val OnSurfaceVariant: Color = OnSurfaceVariantDark
-    val Muted: Color = MutedDark
-    val Border: Color = BorderDark
-    val TabInactive: Color = TabInactiveDark
-    val TextPrimary: Color = TextPrimaryDark
-    val TextSecondary: Color = TextSecondaryDark
-    val TextTertiary: Color = TextTertiaryDark
-    val IconBackground: Color = IconBackgroundDark
-    val ErrorContainer: Color = ErrorContainerDark
-    val WarningContainer: Color = WarningContainerDark
-    val SuccessContainer: Color = SuccessContainerDark
-}
-
 @Composable
 fun PassCardTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),

@@ -1,6 +1,7 @@
 package com.example.passcard.ui.screens
 
 import androidx.compose.runtime.Immutable
+import com.example.passcard.data.CustomField
 
 /**
  * 密码列表数据模型
@@ -21,7 +22,9 @@ data class PasswordItem(
     val revision: Long = 0L,
     val deviceId: String = "",
     val deletedAt: Long? = null,
-    val website: String = ""
+    val website: String = "",
+    val linkedAccountId: String = "",
+    val customFields: List<CustomField> = emptyList()
 )
 
 @Immutable

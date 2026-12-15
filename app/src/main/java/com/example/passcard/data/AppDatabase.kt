@@ -12,7 +12,7 @@ import java.util.Arrays
 
 @Database(
     entities = [PasswordEntity::class],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -60,7 +60,7 @@ abstract class AppDatabase : RoomDatabase() {
                     DATABASE_NAME
                 )
                     .openHelperFactory(SupportOpenHelperFactory(passphrase.copyOf()))
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
 
                 if (plaintextMigration.shouldMigrate && plaintextMigration.passwords.isNotEmpty()) {
@@ -93,6 +93,13 @@ abstract class AppDatabase : RoomDatabase() {
         internal val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE passwords ADD COLUMN website TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        internal val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE passwords ADD COLUMN linkedAccountId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE passwords ADD COLUMN customFieldsJson TEXT NOT NULL DEFAULT '[]'")
             }
         }
 

@@ -52,6 +52,7 @@ class MainActivity : FragmentActivity() {
         setContent {
             var themeMode by remember { mutableStateOf(preferencesManager.theme) }
             var languageKey by remember { mutableStateOf(preferencesManager.language) }
+            var hasMasterPassword by remember { mutableStateOf(preferencesManager.hasMasterPassword) }
             val appearanceTransition = rememberAppearanceTransitionController()
 
             val isDarkTheme = when (themeMode) {
@@ -64,18 +65,19 @@ class MainActivity : FragmentActivity() {
             val refreshPreferencesState = {
                 themeMode = preferencesManager.theme
                 languageKey = preferencesManager.language
+                hasMasterPassword = preferencesManager.hasMasterPassword
             }
             
             PassCardTheme(darkTheme = isDarkTheme) {
                 AppearanceTransitionHost(
                     controller = appearanceTransition,
-                    enabled = sessionState.isUnlocked || !preferencesManager.hasMasterPassword
+                    enabled = sessionState.isUnlocked || !hasMasterPassword
                 ) {
                     Surface(
                         modifier = Modifier.fillMaxSize(),
                         color = MaterialTheme.colorScheme.background
                     ) {
-                        if (!sessionState.isUnlocked && preferencesManager.hasMasterPassword) {
+                        if (!sessionState.isUnlocked && hasMasterPassword) {
                             LockScreen(
                                 preferencesManager = preferencesManager,
                                 onUnlocked = {
@@ -118,6 +120,8 @@ class MainActivity : FragmentActivity() {
                                     homeErrorMessage = homeErrorMessage,
                                     onRetryData = viewModel::retryLoading,
                                     loadAllPasswords = viewModel::getAllPasswordsSnapshot,
+                                    allPasswordsFlow = viewModel.allPasswords,
+                                    loadPasswordById = viewModel::getPasswordById,
                                     onHomeSearchQueryChange = viewModel::setHomeSearchQuery,
                                     onHomeCategoryChange = viewModel::setHomeCategory,
                                     onAllPasswordsSearchQueryChange = viewModel::setAllPasswordsSearchQuery,

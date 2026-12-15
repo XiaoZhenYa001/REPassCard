@@ -1,5 +1,7 @@
 package com.example.passcard.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,43 +18,53 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.passcard.ui.screens.AppLanguage
-import com.example.passcard.ui.theme.LocalThemeColors
 import com.example.passcard.ui.theme.ElevationLevel
+import com.example.passcard.ui.theme.ErrorDark
+import com.example.passcard.ui.theme.LocalThemeColors
+import com.example.passcard.ui.theme.MotionDuration
+import com.example.passcard.ui.theme.MotionEasing
 import com.example.passcard.ui.theme.Radius10
 import com.example.passcard.ui.theme.Radius12
-import com.example.passcard.ui.theme.Radius16
 import com.example.passcard.ui.theme.Radius18
 import com.example.passcard.ui.theme.Radius24
-import com.example.passcard.ui.theme.SuccessDark
-import com.example.passcard.ui.theme.WarningDark
-import com.example.passcard.ui.theme.ErrorDark
-import com.example.passcard.ui.theme.ScoreCardBackground
 import com.example.passcard.ui.theme.SecurityScoreStyle
 import com.example.passcard.ui.theme.Spacing12
 import com.example.passcard.ui.theme.Spacing14
 import com.example.passcard.ui.theme.Spacing16
-import com.example.passcard.ui.theme.Spacing20
 import com.example.passcard.ui.theme.Spacing24
 import com.example.passcard.ui.theme.Spacing4
 import com.example.passcard.ui.theme.Spacing8
 import com.example.passcard.ui.theme.StatValueStyle
+import com.example.passcard.ui.theme.SuccessDark
+import com.example.passcard.ui.theme.WarningDark
 import com.example.passcard.ui.theme.appleSurface
 import com.example.passcard.ui.theme.rememberThemeColors
 import com.example.passcard.ui.theme.softShadow
+
+private val ScoreCardGradient = Brush.linearGradient(
+    listOf(Color(0xFF1E293E), Color(0xFF2A3854))
+)
 
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
@@ -61,9 +73,11 @@ fun SecurityScoreCard(
     description: String,
     modifier: Modifier = Modifier,
     currentLanguage: AppLanguage = AppLanguage.CHINESE,
-    hasPasswords: Boolean = true
+    hasPasswords: Boolean = true,
+    localNotice: String? = null
 ) {
     val themeColors = rememberThemeColors()
+    val touchInput = LocalInputModeManager.current.inputMode == InputMode.Touch
     val safeScore = score.coerceIn(0, 100)
     val isZh = currentLanguage == AppLanguage.CHINESE
     val grade = when {
@@ -79,6 +93,14 @@ fun SecurityScoreCard(
         safeScore >= 50 -> WarningDark
         else -> ErrorDark
     }
+    val animatedProgress by animateFloatAsState(
+        targetValue = if (hasPasswords) safeScore / 100f else 0f,
+        animationSpec = tween(
+            durationMillis = if (touchInput) MotionDuration.Emphasized else 0,
+            easing = MotionEasing.EnterExit
+        ),
+        label = "security_score_progress"
+    )
 
     Column(
         modifier = modifier
@@ -89,7 +111,18 @@ fun SecurityScoreCard(
                 level = ElevationLevel.Elevated
             )
             .clip(RoundedCornerShape(Radius24))
-            .background(ScoreCardBackground)
+            .background(ScoreCardGradient)
+            .drawBehind {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(statusColor.copy(alpha = 0.16f), Color.Transparent),
+                        center = Offset(size.width * 0.88f, size.height * 0.16f),
+                        radius = size.maxDimension * 0.65f
+                    ),
+                    center = Offset(size.width * 0.88f, size.height * 0.16f),
+                    radius = size.maxDimension * 0.65f
+                )
+            }
             .padding(Spacing24),
         verticalArrangement = Arrangement.spacedBy(Spacing14)
     ) {
@@ -136,7 +169,7 @@ fun SecurityScoreCard(
         }
 
         if (hasPasswords) LinearProgressIndicator(
-            progress = { safeScore / 100f },
+            progress = { animatedProgress },
             color = statusColor,
             trackColor = Color.White.copy(alpha = 0.14f),
             modifier = Modifier
@@ -152,8 +185,16 @@ fun SecurityScoreCard(
         Text(
             text = description,
             style = MaterialTheme.typography.bodySmall,
-            color = Color.White.copy(alpha = 0.66f)
+            color = Color.White.copy(alpha = 0.72f)
         )
+        if (!localNotice.isNullOrBlank()) {
+            HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+            Text(
+                text = localNotice,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.58f)
+            )
+        }
     }
 }
 

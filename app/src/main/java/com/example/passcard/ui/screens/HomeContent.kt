@@ -1,5 +1,8 @@
 package com.example.passcard.ui.screens
 
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,19 +29,20 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.TextButton
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,21 +53,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.passcard.data.PasswordSearch
+import com.example.passcard.R
 import com.example.passcard.data.PasswordCategories
+import com.example.passcard.data.PasswordSearch
 import com.example.passcard.data.PasswordSecurityStats
-import com.example.passcard.ui.components.LoadingIndicator
 import com.example.passcard.ui.components.CategoryTagRow
+import com.example.passcard.ui.components.LoadingIndicator
 import com.example.passcard.ui.components.PasswordListItem
-import com.example.passcard.ui.components.PressableScale
 import com.example.passcard.ui.components.PasswordSearchBar
+import com.example.passcard.ui.components.PressableScale
 import com.example.passcard.ui.theme.IconBgBlue
 import com.example.passcard.ui.theme.LocalThemeColors
+import com.example.passcard.ui.theme.MotionDuration
+import com.example.passcard.ui.theme.MotionEasing
 import com.example.passcard.ui.theme.Radius10
 import com.example.passcard.ui.theme.Radius18
 import com.example.passcard.ui.theme.Radius20
@@ -78,7 +89,7 @@ import com.example.passcard.ui.theme.StatValueStyle
 import com.example.passcard.ui.theme.appleSurface
 
 @Composable
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 fun HomeContent(
     passwords: PasswordListSnapshot,
     selectedCategory: String?,
@@ -98,6 +109,7 @@ fun HomeContent(
     onNavigateToSecurity: () -> Unit,
     onPasswordClick: (String) -> Unit,
     onAddPassword: () -> Unit,
+    onAddPasswordWithName: ((String) -> Unit)? = null,
     onImportPasswords: (() -> Unit)? = null,
     onLockVault: (() -> Unit)? = null,
     isLoading: Boolean = false,
@@ -108,6 +120,7 @@ fun HomeContent(
     scrollState: LazyListState = rememberLazyListState()
 ) {
     val themeColors = LocalThemeColors.current
+    val touchInput = LocalInputModeManager.current.inputMode == InputMode.Touch
     val isZh = currentLanguage == AppLanguage.CHINESE
     val passwordItems = passwords.items
     var searchFocused by remember { mutableStateOf(false) }
@@ -116,6 +129,7 @@ fun HomeContent(
     val compactSearch = isSearching || (searchFocused && WindowInsets.isImeVisible)
     val emptyVault = !isFiltering && !searchFocused && !isLoading && errorMessage == null &&
         passwordCount == 0 && passwordItems.isEmpty()
+    val attentionCount = securityStats.weakCount + securityStats.reusedCount
 
     LazyColumn(
         modifier = Modifier
@@ -190,6 +204,10 @@ fun HomeContent(
                             value = if (!securityStats.hasScore || isHealthLoading || healthErrorMessage != null) "—" else securityStats.score.toString(),
                             valueSuffix = if (securityStats.hasScore && !isHealthLoading && healthErrorMessage == null) "/ 100" else null,
                             label = if (isZh) "密码健康" else "Password health",
+                            subtitle = if (securityStats.hasScore && !isHealthLoading && healthErrorMessage == null && attentionCount > 0) {
+                                if (isZh) "$attentionCount 项待关注" else "$attentionCount to review"
+                            } else null,
+                            subtitleColor = if (securityStats.weakCount > 0) themeColors.error else themeColors.warning,
                             icon = Icons.Outlined.Shield,
                             iconColor = themeColors.primary,
                             onClick = onNavigateToSecurity,
@@ -263,9 +281,12 @@ fun HomeContent(
         if (passwordItems.isEmpty() && !isLoading && errorMessage == null) {
             item(key = "results_empty_spacing", contentType = "spacing") { Spacer(Modifier.height(Spacing12)) }
             item(key = "home_empty", contentType = "empty") {
+                val quickCreateKeyword = if (searchQuery.field == null) searchQuery.keyword.trim() else ""
                 HomeEmptyState(
                     isSearching = isFiltering,
                     isZh = isZh,
+                    quickCreateName = quickCreateKeyword.takeIf { it.isNotEmpty() && onAddPasswordWithName != null },
+                    onQuickCreate = { onAddPasswordWithName?.invoke(quickCreateKeyword) },
                     onAddPassword = onAddPassword,
                     onImportPasswords = if (emptyVault) onImportPasswords else null,
                     onClearFilters = { onSearchQueryChange(PasswordSearch()); onCategorySelected(null) }
@@ -288,7 +309,11 @@ fun HomeContent(
                     copiedToastMessage = if (isZh) "已复制密码" else "Password copied",
                     copyFailedMessage = if (isZh) "无法复制" else "Could not copy",
                     onClick = { onPasswordClick(password.id) },
-                    modifier = Modifier.padding(top = if (index == 0) Spacing12 else Spacing10)
+                    modifier = Modifier
+                        .animateItemPlacement(
+                            tween(if (touchInput) MotionDuration.Standard else 0, easing = MotionEasing.EnterExit)
+                        )
+                        .padding(top = if (index == 0) Spacing12 else Spacing10)
                 )
             }
         }
@@ -303,6 +328,8 @@ private fun HomeMetricCard(
     iconColor: Color,
     modifier: Modifier = Modifier,
     valueSuffix: String? = null,
+    subtitle: String? = null,
+    subtitleColor: Color? = null,
     onClick: (() -> Unit)? = null
 ) {
     val themeColors = LocalThemeColors.current
@@ -317,19 +344,33 @@ private fun HomeMetricCard(
             modifier = cardModifier,
             verticalArrangement = Arrangement.spacedBy(Spacing8)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(RoundedCornerShape(Radius10))
-                    .background(iconColor.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = iconColor,
-                    modifier = Modifier.size(20.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(Radius10))
+                        .background(iconColor.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = iconColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                if (onClick != null) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = themeColors.muted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing4)) {
                 Text(
@@ -347,11 +388,22 @@ private fun HomeMetricCard(
                     )
                 }
             }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodySmall,
-                color = themeColors.onSurfaceVariant
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = themeColors.onSurfaceVariant
+                )
+                if (subtitle != null) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = subtitleColor ?: themeColors.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
     }
 
@@ -370,6 +422,8 @@ private fun HomeMetricCard(
 private fun HomeEmptyState(
     isSearching: Boolean,
     isZh: Boolean,
+    quickCreateName: String?,
+    onQuickCreate: () -> Unit,
     onAddPassword: () -> Unit,
     onImportPasswords: (() -> Unit)?,
     onClearFilters: () -> Unit
@@ -383,14 +437,23 @@ private fun HomeEmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Spacing10)
     ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(Radius18))
-                .background(themeColors.primaryLight),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(if (isSearching) Icons.Outlined.Search else Icons.Outlined.Add, contentDescription = null, tint = themeColors.primary)
+        if (isSearching) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(Radius18))
+                    .background(themeColors.primaryLight),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Outlined.Search, contentDescription = null, tint = themeColors.primary)
+            }
+        } else {
+            Image(
+                painter = painterResource(id = R.drawable.empty_records_icon),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(88.dp)
+            )
         }
         Text(
             text = if (isSearching) {
@@ -403,6 +466,15 @@ private fun HomeEmptyState(
             textAlign = TextAlign.Center
         )
         if (isSearching) {
+            if (quickCreateName != null) {
+                FilledTonalButton(onClick = onQuickCreate) {
+                    Text(
+                        text = if (isZh) "新建「$quickCreateName」" else "Add \"$quickCreateName\"",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
             TextButton(onClick = onClearFilters) {
                 Text(if (isZh) "清除筛选" else "Clear filters")
             }

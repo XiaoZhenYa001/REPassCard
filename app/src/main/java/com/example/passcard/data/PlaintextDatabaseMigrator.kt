@@ -114,6 +114,8 @@ object PlaintextDatabaseMigrator {
             password = getString("password"),
             category = getStringOrDefault("category", ""),
             note = getStringOrDefault("note", ""),
+            linkedAccountId = getStringOrDefault("linkedAccountId", ""),
+            customFieldsJson = getStringOrDefault("customFieldsJson", "[]"),
             createdAt = getLongOrDefault("createdAt", System.currentTimeMillis()),
             updatedAt = getLongOrDefault("updatedAt", System.currentTimeMillis())
         )

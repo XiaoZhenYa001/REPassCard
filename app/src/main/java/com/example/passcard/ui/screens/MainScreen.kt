@@ -9,12 +9,17 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -32,30 +37,30 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.paging.PagingData
+import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.paging.PagingData
 import com.example.passcard.data.PasswordHealthSnapshot
 import com.example.passcard.data.PasswordSearch
 import com.example.passcard.data.PasswordSecurityStats
-import com.example.passcard.data.ReusedPasswordGroup
 import com.example.passcard.ui.components.*
 import com.example.passcard.ui.theme.*
 import com.example.passcard.util.PreferencesManager
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
-
-private val EmptyWeakPasswordsFlow: StateFlow<List<PasswordItem>> = MutableStateFlow(emptyList())
-private val EmptyReusedPasswordGroupsFlow: StateFlow<List<ReusedPasswordGroup>> = MutableStateFlow(emptyList())
 
 @Composable
 fun MainScreen(
@@ -78,9 +83,9 @@ fun MainScreen(
     pagedPasswords: Flow<PagingData<PasswordItem>> = flowOf(PagingData.empty()),
     categories: List<String> = emptyList(),
     securityStats: PasswordSecurityStats = PasswordSecurityStats(),
-    weakPasswordsFlow: StateFlow<List<PasswordItem>> = EmptyWeakPasswordsFlow,
-    reusedPasswordGroupsFlow: StateFlow<List<ReusedPasswordGroup>> = EmptyReusedPasswordGroupsFlow,
     loadAllPasswords: suspend () -> List<PasswordItem> = { passwords },
+    allPasswordsFlow: Flow<List<PasswordItem>> = flowOf(passwords),
+    loadPasswordById: (suspend (String) -> PasswordItem?)? = null,
     onHomeSearchQueryChange: (PasswordSearch) -> Unit = {},
     onHomeCategoryChange: (String?) -> Unit = {},
     onAllPasswordsSearchQueryChange: (PasswordSearch) -> Unit = {},
@@ -109,9 +114,9 @@ fun MainScreen(
         pagedPasswords = pagedPasswords,
         categories = categories,
         securityStats = securityStats,
-        weakPasswordsFlow = weakPasswordsFlow,
-        reusedPasswordGroupsFlow = reusedPasswordGroupsFlow,
         loadAllPasswords = loadAllPasswords,
+        allPasswordsFlow = allPasswordsFlow,
+        loadPasswordById = loadPasswordById,
         onHomeSearchQueryChange = onHomeSearchQueryChange,
         onHomeCategoryChange = onHomeCategoryChange,
         onAllPasswordsSearchQueryChange = onAllPasswordsSearchQueryChange,
@@ -145,9 +150,9 @@ fun MainContainer(
     pagedPasswords: Flow<PagingData<PasswordItem>> = flowOf(PagingData.empty()),
     categories: List<String> = emptyList(),
     securityStats: PasswordSecurityStats = PasswordSecurityStats(),
-    weakPasswordsFlow: StateFlow<List<PasswordItem>> = EmptyWeakPasswordsFlow,
-    reusedPasswordGroupsFlow: StateFlow<List<ReusedPasswordGroup>> = EmptyReusedPasswordGroupsFlow,
     loadAllPasswords: suspend () -> List<PasswordItem> = { passwords },
+    allPasswordsFlow: Flow<List<PasswordItem>> = flowOf(passwords),
+    loadPasswordById: (suspend (String) -> PasswordItem?)? = null,
     onHomeSearchQueryChange: (PasswordSearch) -> Unit = {},
     onHomeCategoryChange: (String?) -> Unit = {},
     onAllPasswordsSearchQueryChange: (PasswordSearch) -> Unit = {},
@@ -160,6 +165,10 @@ fun MainContainer(
     val context = LocalContext.current
     val appearanceTransition = LocalAppearanceTransitionController.current
     val tabTransition = rememberAppearanceTransitionController()
+    val configuration = LocalConfiguration.current
+    val cardOrigin = remember(configuration.screenWidthDp, configuration.screenHeightDp) {
+        PasswordCardOrigin()
+    }
     val touchInput = LocalInputModeManager.current.inputMode == InputMode.Touch
     val layoutDirection = LocalLayoutDirection.current
     val displayedLanguage = remember(languageKey) {
@@ -179,6 +188,32 @@ fun MainContainer(
     var allPasswordsCategory by stateHolder.allPasswordsCategory
     
     var uiState by stateHolder.uiState
+    var sheetExpansionHandoff by remember { mutableStateOf<SheetExpansionHandoff?>(null) }
+    val sheetExpandProgress = remember { Animatable(0f) }
+
+    LaunchedEffect(sheetExpansionHandoff) {
+        val handoff = sheetExpansionHandoff ?: return@LaunchedEffect
+        sheetExpandProgress.snapTo(0f)
+        sheetExpandProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(
+                durationMillis = MotionDuration.SheetExpand,
+                easing = MotionEasing.Drawer
+            )
+        )
+        if (sheetExpansionHandoff === handoff) {
+            sheetExpansionHandoff = null
+            sheetExpandProgress.snapTo(0f)
+            cardOrigin.clearActiveMotion()
+        }
+    }
+    LaunchedEffect(uiState.route) {
+        if (uiState.route !is MainRoute.EditPassword && sheetExpansionHandoff != null) {
+            sheetExpansionHandoff = null
+            sheetExpandProgress.snapTo(0f)
+            cardOrigin.clearActiveMotion()
+        }
+    }
     SideEffect {
         if (uiState.route != MainRoute.Tabs) {
             appearanceTransition?.clear()
@@ -277,6 +312,7 @@ fun MainContainer(
     }
 
     Box(modifier.fillMaxSize()) {
+    CompositionLocalProvider(LocalPasswordCardOrigin provides cardOrigin) {
     AnimatedContent(
         targetState = uiState.route,
         modifier = Modifier.fillMaxSize(),
@@ -288,22 +324,137 @@ fun MainContainer(
     ) routeContent@{ route ->
         when (route) {
             is MainRoute.EditPassword -> {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    val currentPassword = route.initialPassword ?: passwords.find { it.id == route.passwordId }
-                    EditScreen(
-                        password = currentPassword,
-                        currentLanguage = displayedLanguage,
-                        randomPasswordSpec = preferencesManager?.randomPasswordSpec,
-                        availableCategories = categories,
-                        loadAllPasswords = loadAllPasswords,
-                        onBack = { uiState = uiState.copy(route = route.returnRoute) },
-                        onSave = { updatedPassword ->
-                            onSavePassword?.invoke(updatedPassword)
-                        },
-                        onDelete = {
-                            route.passwordId?.let { onDeletePassword?.invoke(it) }
+                val allVaultPasswords by allPasswordsFlow.collectAsStateWithLifecycle(initialValue = passwords)
+                val cachedPassword = route.initialPassword
+                    ?: route.passwordId?.let { id ->
+                        allVaultPasswords.find { it.id == id } ?: passwords.find { it.id == id }
+                    }
+                val resolvedState by produceState(
+                    initialValue = (cachedPassword != null || route.passwordId == null || loadPasswordById == null) to cachedPassword,
+                    key1 = route.passwordId,
+                    key2 = cachedPassword
+                ) {
+                    if (cachedPassword != null || route.passwordId == null || loadPasswordById == null) {
+                        value = true to cachedPassword
+                    } else {
+                        val fetched = runCatching { loadPasswordById(route.passwordId) }.getOrNull()
+                        value = true to fetched
+                    }
+                }
+                val activeHandoff = sheetExpansionHandoff?.takeIf {
+                    route.expandFromSheet && it.item.id == route.passwordId
+                }
+                val density = LocalDensity.current
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (activeHandoff != null) {
+                                Modifier.drawBehind {
+                                    val p = sheetExpandProgress.value
+                                    drawRect(Color.Black.copy(alpha = DETAILS_SHEET_SCRIM_ALPHA * (1f - p * 0.25f)))
+                                }
+                            } else {
+                                Modifier
+                            }
+                        )
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(
+                                if (activeHandoff != null) {
+                                    val start = activeHandoff.geometry
+                                    Modifier
+                                        .graphicsLayer {
+                                            val p = sheetExpandProgress.value
+                                            val left = lerp(start.left, 0f, p)
+                                            val top = lerp(start.top, 0f, p)
+                                            val right = lerp(start.left + start.width, size.width, p)
+                                            val bottom = lerp(start.top + start.height, size.height, p)
+                                            val upper = lerp(start.upperRadiusPx, 0f, p)
+                                            val lower = lerp(start.lowerRadiusPx, 0f, p)
+                                            clip = true
+                                            shape = ExpandingCardRectShape(left, top, right, bottom, upper, lower)
+                                        }
+                                        .drawBehind {
+                                            val p = sheetExpandProgress.value
+                                            drawRect(lerp(themeColors.surface, themeColors.background, p))
+                                        }
+                                } else {
+                                    Modifier
+                                }
+                            )
+                    ) {
+                        if (!resolvedState.first) {
+                            Box(
+                                modifier = Modifier.fillMaxSize().background(themeColors.background),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                LoadingIndicator(
+                                    if (displayedLanguage == AppLanguage.CHINESE) "正在加载记录…" else "Loading record…"
+                                )
+                            }
+                        } else {
+                            EditScreen(
+                                password = resolvedState.second,
+                                prefilledName = route.prefilledName,
+                                currentLanguage = displayedLanguage,
+                                randomPasswordSpec = preferencesManager?.randomPasswordSpec,
+                                availableCategories = categories,
+                                loadAllPasswords = loadAllPasswords,
+                                allPasswords = allVaultPasswords,
+                                onOpenLinkedRecord = { target ->
+                                    uiState = uiState.copy(route = navigateToLinkedEditRoute(route, target))
+                                },
+                                onBack = { uiState = uiState.copy(route = route.returnRoute) },
+                                onSave = { updatedPassword ->
+                                    onSavePassword?.invoke(updatedPassword)
+                                },
+                                onDelete = {
+                                    route.passwordId?.let { onDeletePassword?.invoke(it) }
+                                },
+                                modifier = if (activeHandoff != null) {
+                                    Modifier.graphicsLayer {
+                                        val p = sheetExpandProgress.value
+                                        alpha = ((p - 0.12f) / 0.54f).coerceIn(0f, 1f)
+                                        translationY = (1f - p) * 24.dp.toPx()
+                                    }
+                                } else {
+                                    Modifier
+                                }
+                            )
                         }
-                    )
+
+                        if (activeHandoff != null) {
+                            val start = activeHandoff.geometry
+                            val handoffScroll = remember(activeHandoff) { ScrollState(activeHandoff.scrollPx) }
+                            val handoffHeightDp = with(density) { activeHandoff.sheetHeightPx.toDp() }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(handoffHeightDp)
+                                    .graphicsLayer {
+                                        val p = sheetExpandProgress.value
+                                        translationX = lerp(start.left, 0f, p)
+                                        translationY = lerp(start.top, 0f, p) - p * 16.dp.toPx()
+                                        alpha = (1f - p / 0.32f).coerceIn(0f, 1f)
+                                    }
+                            ) {
+                                PasswordDetailsCardBody(
+                                    password = activeHandoff.item,
+                                    currentLanguage = displayedLanguage,
+                                    allPasswords = allVaultPasswords,
+                                    scrollState = handoffScroll,
+                                    showingPassword = false,
+                                    onTogglePassword = {},
+                                    interactive = false,
+                                    handleAlpha = { (1f - sheetExpandProgress.value / 0.22f).coerceIn(0f, 1f) },
+                                    onEditClick = {}
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -424,10 +575,12 @@ fun MainContainer(
                         onBack = {
                             uiState = uiState.copy(route = MainRoute.Tabs)
                             biometricEnabled = preferencesManager.biometricEnabled
+                            onThemeChanged?.invoke()
                         },
                         onPasswordSet = {
                             uiState = uiState.copy(route = MainRoute.Tabs)
                             biometricEnabled = preferencesManager.biometricEnabled
+                            onThemeChanged?.invoke()
                         }
                     )
                 }
@@ -445,10 +598,9 @@ fun MainContainer(
             }
 
             MainRoute.WeakPasswords -> {
-                val weakPasswords by weakPasswordsFlow.collectAsStateWithLifecycle()
                 WeakPasswordsScreen(
                     currentLanguage = displayedLanguage,
-                    items = healthSnapshot?.weakPasswords ?: weakPasswords,
+                    items = healthSnapshot?.weakPasswords.orEmpty(),
                     isLoading = isHealthLoading,
                     errorMessage = healthErrorMessage,
                     onRetry = onRetryData,
@@ -467,10 +619,9 @@ fun MainContainer(
             }
 
             MainRoute.ReusedPasswords -> {
-                val reusedPasswordGroups by reusedPasswordGroupsFlow.collectAsStateWithLifecycle()
                 ReusedPasswordsScreen(
                     currentLanguage = displayedLanguage,
-                    groups = healthSnapshot?.reusedPasswordGroups ?: reusedPasswordGroups,
+                    groups = healthSnapshot?.reusedPasswordGroups.orEmpty(),
                     isLoading = isHealthLoading,
                     errorMessage = healthErrorMessage,
                     onRetry = onRetryData,
@@ -547,6 +698,9 @@ fun MainContainer(
                                     }
                                 },
                                 onAddPassword = { uiState = uiState.copy(route = MainRoute.EditPassword(null)) },
+                                onAddPasswordWithName = { name ->
+                                    uiState = uiState.copy(route = MainRoute.EditPassword(passwordId = null, prefilledName = name))
+                                },
                                 onImportPasswords = fileActions.launchImportPicker,
                                 onLockVault = onLockVault.takeIf { preferencesManager?.hasMasterPassword == true },
                                 isLoading = isHomeLoading,
@@ -638,15 +792,44 @@ fun MainContainer(
             }
         }
     }
+    }
         uiState.passwordDetails?.let { item ->
+            val originalId = remember { item.id }
+            val allVaultPasswords by allPasswordsFlow.collectAsStateWithLifecycle(initialValue = passwords)
+            val resolvedItem = allVaultPasswords.firstOrNull { it.id == item.id } ?: item
             PasswordDetailsSheet(
-                password = item,
+                password = resolvedItem,
+                cardOrigin = cardOrigin.takeIf { item.id == originalId },
                 currentLanguage = displayedLanguage,
+                allPasswords = allVaultPasswords,
                 onDismiss = { uiState = uiState.copy(passwordDetails = null) },
-                onEdit = {
+                onOpenPassword = { target ->
+                    uiState = uiState.copy(passwordDetails = target)
+                },
+                onExpandToEdit = { geometry, sheetHeightPx, scrollPx ->
+                    val animateExpand = touchInput && sheetHeightPx > 0f
+                    if (animateExpand) {
+                        if (item.id == originalId && cardOrigin.bounds != null) {
+                            cardOrigin.opacityProvider = { 1f }
+                        }
+                        sheetExpansionHandoff = SheetExpansionHandoff(
+                            item = resolvedItem,
+                            geometry = geometry,
+                            sheetHeightPx = sheetHeightPx,
+                            scrollPx = scrollPx
+                        )
+                    } else {
+                        sheetExpansionHandoff = null
+                        cardOrigin.clearActiveMotion()
+                    }
                     uiState = uiState.copy(
                         passwordDetails = null,
-                        route = MainRoute.EditPassword(item.id, item, uiState.route)
+                        route = MainRoute.EditPassword(
+                            passwordId = resolvedItem.id,
+                            initialPassword = resolvedItem,
+                            returnRoute = uiState.route,
+                            expandFromSheet = animateExpand
+                        )
                     )
                 }
             )
@@ -735,6 +918,13 @@ private fun biometricUnavailableMessage(
     }
 }
 
+private data class SheetExpansionHandoff(
+    val item: PasswordItem,
+    val geometry: CardSheetGeometry,
+    val sheetHeightPx: Float,
+    val scrollPx: Int
+)
+
 private fun mainRouteTransition(
     initialRoute: MainRoute,
     targetRoute: MainRoute,
@@ -743,6 +933,46 @@ private fun mainRouteTransition(
 ): ContentTransform {
     // Keyboard navigation should respond immediately, as tab navigation already does.
     if (!touchInput) return EnterTransition.None togetherWith ExitTransition.None
+
+    // Seamless upward expansion from the details card directly into EditScreen.
+    if (initialRoute !is MainRoute.EditPassword &&
+        targetRoute is MainRoute.EditPassword &&
+        targetRoute.expandFromSheet
+    ) {
+        return ContentTransform(
+            targetContentEnter = EnterTransition.None,
+            initialContentExit = scaleOut(
+                targetScale = 0.965f,
+                animationSpec = tween(MotionDuration.SheetExpand, easing = MotionEasing.Drawer)
+            ) + fadeOut(
+                animationSpec = tween(durationMillis = 1, delayMillis = MotionDuration.SheetExpand - 1)
+            ),
+            targetContentZIndex = 2f
+        )
+    }
+
+    // Matching vertical exit when returning from an editor expanded from the details card.
+    if (initialRoute is MainRoute.EditPassword &&
+        initialRoute.expandFromSheet &&
+        targetRoute !is MainRoute.EditPassword
+    ) {
+        return ContentTransform(
+            targetContentEnter = scaleIn(
+                initialScale = 0.965f,
+                animationSpec = tween(MotionDuration.Emphasized + 40, easing = MotionEasing.Drawer)
+            ) + fadeIn(
+                animationSpec = tween(MotionDuration.Standard, easing = MotionEasing.EnterExit)
+            ),
+            initialContentExit = slideOutVertically(
+                targetOffsetY = { height -> height / 6 },
+                animationSpec = tween(MotionDuration.Emphasized, easing = MotionEasing.EnterExit)
+            ) + fadeOut(
+                animationSpec = tween(MotionDuration.Exit + 40, easing = MotionEasing.EnterExit)
+            ),
+            targetContentZIndex = 0f
+        )
+    }
+
     val direction = if (layoutDirection == LayoutDirection.Rtl) -1 else 1
     val transition = when (mainNavigationDirection(initialRoute, targetRoute)) {
         MainNavigationDirection.FORWARD -> {

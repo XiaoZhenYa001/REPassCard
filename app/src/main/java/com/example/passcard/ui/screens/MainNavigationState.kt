@@ -56,7 +56,9 @@ sealed interface MainRoute {
     data class EditPassword(
         val passwordId: String?,
         val initialPassword: PasswordItem? = null,
-        val returnRoute: MainRoute = Tabs
+        val returnRoute: MainRoute = Tabs,
+        val prefilledName: String = "",
+        val expandFromSheet: Boolean = false
     ) : MainRoute
     data object ImportPreview : MainRoute
     data object AllPasswords : MainRoute
@@ -98,4 +100,29 @@ private fun MainRoute.navigationDepth(): Int {
         MainRoute.CloudBackupHelp -> 2
         else -> 1
     }
+}
+
+internal fun navigateToLinkedEditRoute(
+    current: MainRoute.EditPassword,
+    target: PasswordItem
+): MainRoute.EditPassword {
+    if (current.passwordId == null) {
+        return MainRoute.EditPassword(
+            passwordId = target.id,
+            initialPassword = target,
+            returnRoute = current.returnRoute
+        )
+    }
+    var cursor: MainRoute = current.returnRoute
+    while (cursor is MainRoute.EditPassword) {
+        if (cursor.passwordId == target.id) {
+            return cursor.copy(initialPassword = target)
+        }
+        cursor = cursor.returnRoute
+    }
+    return MainRoute.EditPassword(
+        passwordId = target.id,
+        initialPassword = target,
+        returnRoute = current.copy(initialPassword = null)
+    )
 }

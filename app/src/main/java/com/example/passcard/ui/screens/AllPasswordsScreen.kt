@@ -1,8 +1,12 @@
 package com.example.passcard.ui.screens
 
-import com.example.passcard.data.PasswordSearch
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,9 +18,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,18 +29,23 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Add
-import com.example.passcard.ui.components.LoadingIndicator
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,12 +54,30 @@ import androidx.paging.LoadState
 import androidx.paging.PagingData
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
+import com.example.passcard.data.PasswordSearch
+import com.example.passcard.ui.components.CategoryTagRow
+import com.example.passcard.ui.components.LoadingIndicator
 import com.example.passcard.ui.components.PasswordListItem
 import com.example.passcard.ui.components.PasswordSearchBar
-import com.example.passcard.ui.components.CategoryTagRow
+import com.example.passcard.ui.components.PressableScale
+import com.example.passcard.ui.theme.ElevationLevel
+import com.example.passcard.ui.theme.MotionDuration
+import com.example.passcard.ui.theme.MotionEasing
+import com.example.passcard.ui.theme.Radius12
+import com.example.passcard.ui.theme.Radius18
+import com.example.passcard.ui.theme.Radius20
+import com.example.passcard.ui.theme.Spacing12
+import com.example.passcard.ui.theme.Spacing14
+import com.example.passcard.ui.theme.Spacing16
+import com.example.passcard.ui.theme.Spacing20
+import com.example.passcard.ui.theme.Spacing4
+import com.example.passcard.ui.theme.Spacing6
+import com.example.passcard.ui.theme.Spacing8
+import com.example.passcard.ui.theme.appleSurface
 import com.example.passcard.ui.theme.rememberThemeColors
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 
 @Composable
 fun AllPasswordsScreen(
@@ -70,138 +97,228 @@ fun AllPasswordsScreen(
 ) {
     val themeColors = rememberThemeColors()
     val isZh = currentLanguage == AppLanguage.CHINESE
+    val touchInput = LocalInputModeManager.current.inputMode == InputMode.Touch
+    val scope = rememberCoroutineScope()
     val lazyPasswords = pagedPasswords.collectAsLazyPagingItems()
     val isInitialLoading = lazyPasswords.loadState.refresh is LoadState.Loading
     val isAppendLoading = lazyPasswords.loadState.append is LoadState.Loading
     val refreshError = lazyPasswords.loadState.refresh as? LoadState.Error
     val appendError = lazyPasswords.loadState.append as? LoadState.Error
+    val isFiltered = searchQuery.keyword.isNotBlank() || searchQuery.field != null || selectedCategory != null
+    val showScrollToTop by remember { derivedStateOf { listState.firstVisibleItemIndex >= 5 } }
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
+            .background(themeColors.background)
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
-            .background(MaterialTheme.colorScheme.background)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) { Icon(
-                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                contentDescription = if (isZh) "返回" else "Back",
-                tint = themeColors.onBackground,
-                modifier = Modifier.size(22.dp)
-            ) }
-            Text(
-                text = AppStrings.allPasswords(currentLanguage),
-                style = MaterialTheme.typography.titleLarge,
-                color = themeColors.onBackground,
-                modifier = Modifier.weight(1f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            IconButton(onClick = onAddPassword) { Icon(
-                imageVector = Icons.Outlined.Add,
-                contentDescription = if (isZh) "添加密码" else "Add password",
-                tint = themeColors.onBackground,
-                modifier = Modifier.size(24.dp)
-            ) }
-        }
-
-        // Search and feedback scroll with the results when the IME leaves little height.
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(bottom = 40.dp)
-        ) {
-            item(key = "all_passwords:search", contentType = "search") {
-                SearchField(
-                    value = searchQuery,
-                    onValueChange = onSearchQueryChange,
-                    currentLanguage = currentLanguage
-                )
-            }
-            if (categories.isNotEmpty() || selectedCategory != null) {
-                item(key = "all_passwords:categories", contentType = "categories") {
-                    CategoryTagRow(categories, selectedCategory, onCategorySelected,
-                        modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp), isChinese = isZh)
-                }
-            }
-            item(key = "all_passwords:count", contentType = "count") {
-                Text(
-                    text = if (isInitialLoading) {
-                        if (isZh) "正在加载..." else "Loading..."
-                    } else {
-                        if (searchQuery.keyword.isBlank() && selectedCategory == null) AppStrings.itemsCount(passwordCount, currentLanguage)
-                        else if (isZh) "筛选结果" else "Filtered results"
-                    },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = themeColors.onSurfaceVariant
-                )
-            }
-            when {
-                isInitialLoading -> item(key = "all_passwords:loading", contentType = "loading") {
-                    Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
-                        LoadingIndicator(if (isZh) "正在读取保险库…" else "Reading your vault…")
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 58.dp)
+                    .padding(horizontal = Spacing20, vertical = Spacing4),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing12)
+            ) {
+                PressableScale(onClick = onBack) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(Radius12))
+                            .background(themeColors.surface),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = if (isZh) "返回" else "Back",
+                            tint = themeColors.onBackground,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
-                refreshError != null -> item(key = "all_passwords:error", contentType = "error") {
-                    ErrorState(
-                        title = if (isZh) "加载失败" else "Failed to load",
-                        description = refreshError.error.message ?: if (isZh) "请稍后重试。" else "Please try again later.",
-                        onRetry = { lazyPasswords.retry() },
+                Text(
+                    text = AppStrings.allPasswords(currentLanguage),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = themeColors.onBackground,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                PressableScale(onClick = onAddPassword) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(Radius12))
+                            .background(themeColors.primaryLight),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Add,
+                            contentDescription = if (isZh) "添加密码" else "Add password",
+                            tint = themeColors.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+
+            // Search and feedback scroll with the results when the IME leaves little height.
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(top = Spacing8, bottom = 72.dp)
+            ) {
+                item(key = "all_passwords:search", contentType = "search") {
+                    SearchField(
+                        value = searchQuery,
+                        onValueChange = onSearchQueryChange,
                         currentLanguage = currentLanguage
                     )
                 }
-                lazyPasswords.itemCount == 0 -> item(key = "all_passwords:empty", contentType = "empty") {
-                    EmptyState(
-                        hasQuery = searchQuery.keyword.isNotBlank() || selectedCategory != null,
-                        currentLanguage = currentLanguage,
-                        onAddPassword = onAddPassword,
-                        onClearFilters = { onSearchQueryChange(PasswordSearch()); onCategorySelected(null) }
-                    )
+                if (categories.isNotEmpty() || selectedCategory != null) {
+                    item(key = "all_passwords:categories", contentType = "categories") {
+                        CategoryTagRow(
+                            categories = categories,
+                            selectedCategory = selectedCategory,
+                            onCategorySelected = onCategorySelected,
+                            modifier = Modifier.padding(horizontal = Spacing16).padding(bottom = Spacing8),
+                            isChinese = isZh
+                        )
+                    }
                 }
-                else -> {
-                    items(
-                        count = lazyPasswords.itemCount,
-                        key = lazyPasswords.itemKey { "password:${it.id}" },
-                        contentType = { "password" }
-                    ) { index ->
-                        val item = lazyPasswords[index]
-                        if (item != null) {
-                            PasswordListItem(
-                                name = item.name.ifBlank { if (isZh) "未命名记录" else "Untitled item" },
-                                modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp),
-                                email = item.accountLabel(),
-                                password = item.password,
-                                iconText = item.name.take(1).uppercase(),
-                                iconType = item.iconType,
-                                iconValue = item.iconValue,
-                                copyContentDescription = if (isZh) "复制密码" else "Copy password",
-                                copiedToastMessage = if (isZh) "已复制密码" else "Password copied",
-                                copyFailedMessage = if (isZh) "无法复制" else "Could not copy",
-                                onClick = { onPasswordClick(item) }
-                            )
-                        }
-                    }
-                    if (isAppendLoading) {
-                        item(key = "all_passwords:append_loading", contentType = "loading") {
-                            LoadingMoreRow(currentLanguage = currentLanguage)
-                        }
-                    }
-                    if (appendError != null) {
-                        item(key = "all_passwords:append_error", contentType = "error") {
-                            TextButton(
-                                onClick = { lazyPasswords.retry() },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(if (isZh) "加载更多失败，点击重试" else "Load more failed. Tap to retry.")
+                item(key = "all_passwords:count", contentType = "count") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Spacing20)
+                            .padding(bottom = Spacing12),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isInitialLoading) {
+                                if (isZh) "正在加载..." else "Loading..."
+                            } else if (!isFiltered) {
+                                AppStrings.itemsCount(passwordCount, currentLanguage)
+                            } else {
+                                if (isZh) "筛选结果 · ${lazyPasswords.itemCount} 项"
+                                else "Filtered · ${lazyPasswords.itemCount} items"
+                            },
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = themeColors.onSurfaceVariant
+                        )
+                        if (isFiltered && !isInitialLoading) {
+                            TextButton(onClick = {
+                                onSearchQueryChange(PasswordSearch())
+                                onCategorySelected(null)
+                            }) {
+                                Text(if (isZh) "重置筛选" else "Reset")
                             }
                         }
                     }
+                }
+                when {
+                    isInitialLoading -> item(key = "all_passwords:loading", contentType = "loading") {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
+                            LoadingIndicator(if (isZh) "正在读取保险库…" else "Reading your vault…")
+                        }
+                    }
+                    refreshError != null -> item(key = "all_passwords:error", contentType = "error") {
+                        ErrorState(
+                            title = if (isZh) "加载失败" else "Failed to load",
+                            description = refreshError.error.message ?: if (isZh) "请稍后重试。" else "Please try again later.",
+                            onRetry = { lazyPasswords.retry() },
+                            currentLanguage = currentLanguage
+                        )
+                    }
+                    lazyPasswords.itemCount == 0 -> item(key = "all_passwords:empty", contentType = "empty") {
+                        EmptyState(
+                            hasQuery = isFiltered,
+                            currentLanguage = currentLanguage,
+                            onAddPassword = onAddPassword,
+                            onClearFilters = { onSearchQueryChange(PasswordSearch()); onCategorySelected(null) }
+                        )
+                    }
+                    else -> {
+                        items(
+                            count = lazyPasswords.itemCount,
+                            key = lazyPasswords.itemKey { "password:${it.id}" },
+                            contentType = { "password" }
+                        ) { index ->
+                            val item = lazyPasswords[index]
+                            if (item != null) {
+                                PasswordListItem(
+                                    name = item.name.ifBlank { if (isZh) "未命名记录" else "Untitled item" },
+                                    modifier = Modifier.padding(horizontal = Spacing20).padding(bottom = Spacing12),
+                                    email = item.accountLabel(),
+                                    password = item.password,
+                                    iconText = item.name.take(1).uppercase(),
+                                    iconType = item.iconType,
+                                    iconValue = item.iconValue,
+                                    copyContentDescription = if (isZh) "复制密码" else "Copy password",
+                                    copiedToastMessage = if (isZh) "已复制密码" else "Password copied",
+                                    copyFailedMessage = if (isZh) "无法复制" else "Could not copy",
+                                    onClick = { onPasswordClick(item) }
+                                )
+                            }
+                        }
+                        if (isAppendLoading) {
+                            item(key = "all_passwords:append_loading", contentType = "loading") {
+                                LoadingMoreRow(currentLanguage = currentLanguage)
+                            }
+                        }
+                        if (appendError != null) {
+                            item(key = "all_passwords:append_error", contentType = "error") {
+                                TextButton(
+                                    onClick = { lazyPasswords.retry() },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(if (isZh) "加载更多失败，点击重试" else "Load more failed. Tap to retry.")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        val duration = if (touchInput) MotionDuration.Standard else 0
+        AnimatedVisibility(
+            visible = showScrollToTop,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = Spacing20, bottom = Spacing20),
+            enter = fadeIn(tween(duration, easing = MotionEasing.EnterExit)) +
+                scaleIn(initialScale = 0.88f, animationSpec = tween(duration, easing = MotionEasing.EnterExit)),
+            exit = fadeOut(tween(duration, easing = MotionEasing.EnterExit)) +
+                scaleOut(targetScale = 0.88f, animationSpec = tween(duration, easing = MotionEasing.EnterExit))
+        ) {
+            PressableScale(
+                onClick = { scope.launch { listState.animateScrollToItem(0) } }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 44.dp)
+                        .appleSurface(colors = themeColors, radius = Radius20, level = ElevationLevel.Floating)
+                        .padding(horizontal = Spacing14, vertical = Spacing8),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing6)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.KeyboardArrowUp,
+                        contentDescription = null,
+                        tint = themeColors.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = if (isZh) "顶部" else "Top",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = themeColors.onBackground
+                    )
                 }
             }
         }
@@ -215,7 +332,7 @@ private fun SearchField(
     currentLanguage: AppLanguage
 ) {
     Box(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp)
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing20).padding(bottom = Spacing16)
     ) {
         PasswordSearchBar(
             value = value,
@@ -236,17 +353,16 @@ private fun EmptyState(
     val themeColors = rememberThemeColors()
     val isZh = currentLanguage == AppLanguage.CHINESE
     Box(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing20, vertical = Spacing12),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(themeColors.surface)
+                .appleSurface(colors = themeColors, radius = Radius18)
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(Spacing8)
         ) {
             Icon(
                 imageVector = Icons.Outlined.Search,
@@ -299,7 +415,7 @@ private fun ErrorState(
     val themeColors = rememberThemeColors()
     val isZh = currentLanguage == AppLanguage.CHINESE
     Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 24.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing20, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -309,14 +425,14 @@ private fun ErrorState(
             color = themeColors.onBackground,
             textAlign = TextAlign.Center
         )
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(Spacing8))
         Text(
             text = description,
             style = MaterialTheme.typography.bodySmall,
             color = themeColors.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(Spacing12))
         TextButton(onClick = onRetry) {
             Text(if (isZh) "重试" else "Retry")
         }

@@ -1,5 +1,6 @@
 package com.example.passcard.util
 
+import com.example.passcard.data.CustomField
 import java.io.Writer
 
 object CsvExporter {
@@ -35,5 +36,8 @@ data class ExportPasswordEntry(
     val category: String = "",
     val iconType: String = "generated",
     val iconValue: String = "",
-    val website: String = ""
+    val website: String = "",
+    val id: String = "",
+    val linkedAccountId: String = "",
+    val customFields: List<CustomField> = emptyList()
 )

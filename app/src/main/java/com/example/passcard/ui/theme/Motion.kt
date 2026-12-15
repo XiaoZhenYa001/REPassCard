@@ -11,6 +11,7 @@ object MotionDuration {
     const val Standard = 160
     const val Emphasized = 240
     const val Sheet = 240
+    const val SheetExpand = 340
     const val ThemeReveal = 540
     const val Language = Standard
     const val Navigation = 240

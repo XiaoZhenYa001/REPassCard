@@ -1,6 +1,7 @@
 package com.example.passcard.crypto
 
 import android.content.Context
+import com.example.passcard.data.CustomFieldsCodec
 import com.example.passcard.data.PasswordEntity
 
 class VaultBackupManager(
@@ -71,7 +72,9 @@ private fun PasswordEntity.toVaultRecord(): VaultPasswordRecord {
         deletedAt = deletedAt,
         iconType = iconType,
         iconValue = iconValue,
-        website = website
+        website = website,
+        linkedAccountId = linkedAccountId,
+        customFields = CustomFieldsCodec.decode(customFieldsJson)
     )
 }
 
@@ -92,6 +95,8 @@ private fun VaultPasswordRecord.toPasswordEntity(): PasswordEntity {
         deletedAt = deletedAt,
         iconType = iconType,
         iconValue = iconValue,
-        website = website
+        website = website,
+        linkedAccountId = linkedAccountId,
+        customFieldsJson = CustomFieldsCodec.encode(customFields)
     )
 }

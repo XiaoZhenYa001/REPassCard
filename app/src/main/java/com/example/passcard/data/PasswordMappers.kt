@@ -19,7 +19,9 @@ internal fun PasswordEntity.toPasswordItem(): PasswordItem {
         revision = revision,
         deviceId = deviceId,
         deletedAt = deletedAt,
-        website = website
+        website = website,
+        linkedAccountId = linkedAccountId,
+        customFields = CustomFieldsCodec.decode(customFieldsJson)
     )
 }
 
@@ -40,6 +42,8 @@ internal fun PasswordItem.toPasswordEntity(): PasswordEntity {
         revision = revision,
         deviceId = deviceId,
         deletedAt = deletedAt,
-        website = website
+        website = website,
+        linkedAccountId = linkedAccountId,
+        customFieldsJson = CustomFieldsCodec.encode(customFields)
     )
 }

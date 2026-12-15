@@ -26,7 +26,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,10 +45,19 @@ import com.example.passcard.data.ReusedPasswordGroup
 import com.example.passcard.data.PasswordHealthAnalyzer
 import com.example.passcard.data.PasswordAssessment
 import com.example.passcard.data.PasswordWeakReason
+import com.example.passcard.ui.components.PasswordIcon
+import com.example.passcard.ui.components.PressableScale
 import com.example.passcard.ui.components.SecurityOperationState
 import com.example.passcard.ui.components.PasswordWebsiteButton
 import com.example.passcard.ui.components.passwordWebsiteUri
 import com.example.passcard.ui.theme.LocalThemeColors
+import com.example.passcard.ui.theme.Radius12
+import com.example.passcard.ui.theme.Radius13
+import com.example.passcard.ui.theme.Radius16
+import com.example.passcard.ui.theme.Radius8
+import com.example.passcard.ui.theme.Spacing6
+import com.example.passcard.ui.theme.Spacing8
+import com.example.passcard.ui.theme.appleSurface
 
 @Composable
 fun WeakPasswordsScreen(
@@ -205,6 +213,7 @@ private fun SecurityListScaffold(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WeakPasswordRow(
     item: PasswordItem,
@@ -218,45 +227,60 @@ private fun WeakPasswordRow(
         assessment?.reasons?.map { it.healthDescription(isZh) }.orEmpty()
             .ifEmpty { listOf(if (isZh) "本地检查建议改进" else "Local checks suggest an improvement") }
     }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(themeColors.surface)
-            .padding(16.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        Box(
+    PressableScale(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Row(
             modifier = Modifier
-                .size(42.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(themeColors.errorContainer),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .appleSurface(colors = themeColors, radius = Radius16)
+                .padding(16.dp),
+            verticalAlignment = Alignment.Top
         ) {
-            Icon(Icons.Outlined.LockOpen, contentDescription = null, tint = themeColors.error)
-        }
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = item.name.ifBlank { if (isZh) "未命名" else "Untitled" },
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = themeColors.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+            PasswordIcon(
+                label = item.name.ifBlank { if (isZh) "未命名" else "Untitled" },
+                iconType = item.iconType,
+                iconValue = item.iconValue,
+                size = 42.dp,
+                cornerRadius = Radius13
             )
-            Text(
-                text = item.accountLabel(),
-                style = MaterialTheme.typography.bodySmall,
-                color = themeColors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = reasons.joinToString(if (isZh) " · " else " / "),
-                style = MaterialTheme.typography.bodySmall,
-                color = themeColors.error
-            )
-            SecurityRecordActions(item.website, isZh, onClick)
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = item.name.ifBlank { if (isZh) "未命名" else "Untitled" },
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = themeColors.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (item.accountLabel().isNotBlank()) {
+                    Text(
+                        text = item.accountLabel(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = themeColors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(Spacing6),
+                    verticalArrangement = Arrangement.spacedBy(Spacing6)
+                ) {
+                    reasons.forEach { reason ->
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(Radius8))
+                                .background(themeColors.errorContainer)
+                                .padding(horizontal = Spacing8, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = reason,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = themeColors.error
+                            )
+                        }
+                    }
+                }
+                SecurityRecordActions(item.website, isZh, onClick)
+            }
         }
     }
 }
@@ -319,29 +343,47 @@ private fun ReusedPasswordAccountRow(
             .padding(horizontal = 16.dp)
             .padding(bottom = if (isLast) 16.dp else 8.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .padding(vertical = 8.dp, horizontal = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(
-                text = item.name.ifBlank { if (isZh) "未命名" else "Untitled" },
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                color = themeColors.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = item.accountLabel(),
-                style = MaterialTheme.typography.bodySmall,
-                color = themeColors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            SecurityRecordActions(item.website, isZh, onClick)
+        PressableScale(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(Radius12))
+                    .background(themeColors.surfaceVariant.copy(alpha = 0.55f))
+                    .padding(vertical = 10.dp, horizontal = 12.dp),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                PasswordIcon(
+                    label = item.name.ifBlank { if (isZh) "未命名" else "Untitled" },
+                    iconType = item.iconType,
+                    iconValue = item.iconValue,
+                    size = 40.dp,
+                    cornerRadius = Radius12
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = item.name.ifBlank { if (isZh) "未命名" else "Untitled" },
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        color = themeColors.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (item.accountLabel().isNotBlank()) {
+                        Text(
+                            text = item.accountLabel(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = themeColors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    SecurityRecordActions(item.website, isZh, onClick)
+                }
+            }
         }
     }
 }

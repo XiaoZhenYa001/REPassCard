@@ -22,7 +22,10 @@ class PasswordMappersTest {
             updatedAt = 200L,
             revision = 3L,
             deviceId = "device-id",
-            deletedAt = 300L
+            deletedAt = 300L,
+            website = "https://example.com",
+            linkedAccountId = "google-id",
+            customFieldsJson = """[{"label":"Region","value":"JP"}]"""
         )
 
         assertEquals(source, source.toPasswordItem().toPasswordEntity())
@@ -39,7 +42,10 @@ class PasswordMappersTest {
             updatedAt = 20L,
             revision = 4L,
             deviceId = "device-id",
-            deletedAt = null
+            deletedAt = null,
+            website = "https://example.com",
+            linkedAccountId = "parent-id",
+            customFields = listOf(CustomField("国家/地区", "日本"))
         )
 
         assertEquals(source, source.toPasswordEntity().toPasswordItem())

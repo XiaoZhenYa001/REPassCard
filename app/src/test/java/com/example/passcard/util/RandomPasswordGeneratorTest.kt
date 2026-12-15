@@ -196,4 +196,20 @@ class RandomPasswordGeneratorTest {
         assertTrue(RandomPasswordGenerator.strength(moreCharacters.copy(length = 18)).score >
             RandomPasswordGenerator.strength(moreCharacters).score)
     }
+
+    @Test
+    fun supportsExtendedMaxLengthOf32Characters() {
+        val maxGenerated = RandomPasswordGenerator.generate(
+            RandomPasswordSpec(length = RandomPasswordSpec.MAX_LENGTH),
+            Random(9)
+        )
+        assertEquals(32, maxGenerated.length)
+        assertTrue(maxGenerated.any(Char::isUpperCase))
+        assertTrue(maxGenerated.any(Char::isLowerCase))
+        assertTrue(maxGenerated.any(Char::isDigit))
+        assertTrue(maxGenerated.any { !it.isLetterOrDigit() })
+
+        val clamped = RandomPasswordSpec(length = 99).normalized()
+        assertEquals(32, clamped.length)
+    }
 }

@@ -14,8 +14,8 @@ android {
         applicationId = "com.example.passcard"
         minSdk = 28
         targetSdk = 35
-        versionCode = 82
-        versionName = "0.82"
+        versionCode = 83
+        versionName = "0.83"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -50,6 +50,7 @@ android {
         }
     }
     buildFeatures {
+        buildConfig = true
         compose = true
     }
     composeOptions {
@@ -89,9 +90,6 @@ dependencies {
     
     // Activity Compose
     implementation(libs.activity.compose)
-    
-    // Navigation
-    implementation(libs.navigation.compose)
 
     // Paging
     implementation(libs.paging.runtime)

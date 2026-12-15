@@ -53,4 +53,39 @@ class MainNavigationStateTest {
             mainNavigationDirection(MainRoute.Privacy, MainRoute.About)
         )
     }
+
+    @Test
+    fun navigatingToLinkedRecordPushesAndUnwindsCycles() {
+        val notion = PasswordItem(id = "notion", name = "Notion", username = "", password = "", linkedAccountId = "google")
+        val google = PasswordItem(id = "google", name = "Google", username = "a@b.com", password = "pw")
+        val start = MainRoute.EditPassword(passwordId = "notion", initialPassword = notion, returnRoute = MainRoute.Tabs)
+
+        val toGoogle = navigateToLinkedEditRoute(start, google)
+        assertEquals("google", toGoogle.passwordId)
+        assertEquals(MainNavigationDirection.FORWARD, mainNavigationDirection(start, toGoogle))
+
+        val backToNotion = navigateToLinkedEditRoute(toGoogle, notion)
+        assertEquals("notion", backToNotion.passwordId)
+        assertEquals(MainRoute.Tabs, backToNotion.returnRoute)
+        assertEquals(MainNavigationDirection.BACKWARD, mainNavigationDirection(toGoogle, backToNotion))
+    }
+
+    @Test
+    fun expandingFromSheetPreservesReturnFlagAcrossLinkedNavigation() {
+        val notion = PasswordItem(id = "notion", name = "Notion", username = "", password = "", linkedAccountId = "google")
+        val google = PasswordItem(id = "google", name = "Google", username = "a@b.com", password = "pw")
+        val start = MainRoute.EditPassword(
+            passwordId = "notion",
+            initialPassword = notion,
+            returnRoute = MainRoute.Tabs,
+            expandFromSheet = true
+        )
+
+        val toGoogle = navigateToLinkedEditRoute(start, google)
+        assertEquals(false, toGoogle.expandFromSheet)
+        assertEquals(true, (toGoogle.returnRoute as MainRoute.EditPassword).expandFromSheet)
+
+        val backToNotion = navigateToLinkedEditRoute(toGoogle, notion)
+        assertEquals(true, backToNotion.expandFromSheet)
+    }
 }

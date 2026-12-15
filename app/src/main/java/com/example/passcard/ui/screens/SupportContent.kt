@@ -52,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.passcard.BuildConfig
 import com.example.passcard.R
 import com.example.passcard.ui.components.PressableScale
 import com.example.passcard.ui.theme.IconBgBlue
@@ -172,9 +173,9 @@ fun SearchHelpContent(
         PrivacySection(
             title = if (isZh) "字段检索" else "Field Search",
             content = if (isZh) {
-                "点搜索框下方的名称、账号或网址即可限定搜索范围。再次点选中的标签可以移除。也可以用 /t 字段 关键词 查找其他字段，例如 /t 邮箱 gmail 或 /t 备注 备用。"
+                "点击搜索框展开名称、账号、邮箱、网址或备注标签即可限定搜索范围。再次点击已选标签可以移除。也可以用 /t 字段 关键词 查找其他字段，例如 /t 手机 138 或 /t 分类 工作。"
             } else {
-                "Tap Name, Account, or Website below the search box to narrow the search. Tap the selected chip again to remove it. Use /t field keyword for other fields, such as /t email gmail or /t note backup."
+                "Tap the search box to reveal Name, Account, Email, Website, or Note chips to narrow your search. Tap a selected chip again to remove it. You can also use /t field keyword for any field, such as /t phone 138 or /t category Work."
             },
             themeColors = themeColors
         )
@@ -350,7 +351,7 @@ fun AboutContent(
                 color = themeColors.onBackground
             )
             Text(
-                text = "v0.82",
+                text = "v${BuildConfig.VERSION_NAME}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = themeColors.onSurfaceVariant
             )

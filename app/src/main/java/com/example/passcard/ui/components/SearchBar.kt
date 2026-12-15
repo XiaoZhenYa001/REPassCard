@@ -1,7 +1,12 @@
 package com.example.passcard.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -34,8 +39,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -58,12 +66,20 @@ fun SearchBar(
     placeholder: String = "搜索密码...",
     clearContentDescription: String = "清空搜索",
     focusRequester: FocusRequester = remember { FocusRequester() },
-    onFocusChanged: (Boolean) -> Unit = {}
+    onFocusChanged: (Boolean) -> Unit = {},
+    containerColor: Color = Color.Unspecified
 ) {
     val themeColors = rememberThemeColors()
     val focusManager = LocalFocusManager.current
+    val touchInput = LocalInputModeManager.current.inputMode == InputMode.Touch
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(Radius14)
+    val resolvedContainerColor = if (containerColor == Color.Unspecified) {
+        themeColors.surface
+    } else {
+        containerColor
+    }
+    val useFlatContainer = containerColor != Color.Unspecified
     val borderColor by animateColorAsState(
         targetValue = if (focused) themeColors.primary else themeColors.border.copy(alpha = 0f),
         animationSpec = tween(durationMillis = MotionDuration.Fast, easing = MotionEasing.EnterExit),
@@ -79,7 +95,13 @@ fun SearchBar(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = SearchBarHeight)
-            .appleSurface(colors = themeColors, radius = Radius14)
+            .then(
+                if (useFlatContainer) {
+                    Modifier.clip(shape).background(resolvedContainerColor)
+                } else {
+                    Modifier.appleSurface(colors = themeColors, radius = Radius14)
+                }
+            )
             .border(width = if (focused) 1.dp else 0.dp, color = borderColor, shape = shape),
         contentAlignment = Alignment.CenterStart
     ) {
@@ -88,7 +110,7 @@ fun SearchBar(
                 .fillMaxWidth()
                 .heightIn(min = SearchBarHeight)
                 .clip(shape)
-                .background(themeColors.surface)
+                .background(resolvedContainerColor)
                 .padding(start = Spacing14, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -138,9 +160,22 @@ fun SearchBar(
             )
             // Keep the input width stable when the first character reveals the clear action.
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                if (value.isNotEmpty()) {
+                val enterDuration = if (touchInput) MotionDuration.Fast else 0
+                val exitDuration = if (touchInput) MotionDuration.Fast else 0
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = value.isNotEmpty(),
+                    enter = fadeIn(tween(enterDuration, easing = MotionEasing.EnterExit)) +
+                        scaleIn(initialScale = 0.8f, animationSpec = tween(enterDuration, easing = MotionEasing.EnterExit)),
+                    exit = fadeOut(tween(exitDuration, easing = MotionEasing.EnterExit)) +
+                        scaleOut(targetScale = 0.8f, animationSpec = tween(exitDuration, easing = MotionEasing.EnterExit))
+                ) {
                     IconButton(onClick = { onValueChange("") }) {
-                        Icon(Icons.Outlined.Close, clearContentDescription, tint = themeColors.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                        Icon(
+                            Icons.Outlined.Close,
+                            clearContentDescription,
+                            tint = themeColors.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }

@@ -216,12 +216,12 @@ app/src/main/java/com/example/passcard/
 
 ## 维护状态
 
-当前版本号：`0.81`
+当前版本号：`v0.83`
 
 该项目仍在持续开发中。提交公开仓库前，请优先确认敏感配置、签名文件、构建产物和个人数据没有进入 Git 跟踪。
 
 ## Maintenance Status
 
-Current version: `0.81`
+Current version: `v0.83`
 
 This project is still under active development. Before publishing changes, verify that sensitive configuration, signing files, build outputs, and personal data are not tracked by Git.

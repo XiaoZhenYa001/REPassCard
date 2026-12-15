@@ -1,19 +1,24 @@
 package com.example.passcard.ui.components
 
 import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -27,23 +32,35 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.passcard.ui.theme.MotionDuration
+import com.example.passcard.ui.theme.MotionEasing
+import com.example.passcard.ui.theme.MotionScale
+import com.example.passcard.ui.theme.Radius10
 import com.example.passcard.ui.theme.Radius13
 import com.example.passcard.ui.theme.Radius18
-import com.example.passcard.ui.theme.MotionScale
 import com.example.passcard.ui.theme.Spacing12
 import com.example.passcard.ui.theme.Spacing14
 import com.example.passcard.ui.theme.ThemeColors
@@ -70,17 +87,46 @@ fun PasswordListItem(
 ) {
     val view = LocalView.current
     val themeColors = rememberThemeColors()
+    val touchInput = LocalInputModeManager.current.inputMode == InputMode.Touch
     val interactionSource = remember { MutableInteractionSource() }
+    val cardOrigin = LocalPasswordCardOrigin.current
+    val cardToken = remember { Any() }
+    var cardCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && touchInput) 0.982f else 1f,
+        animationSpec = tween(
+            durationMillis = if (!touchInput) 0 else if (pressed) MotionDuration.Press else MotionDuration.Release,
+            easing = MotionEasing.EnterExit
+        ),
+        label = "list_item_scale"
+    )
 
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .onPlaced { cardCoordinates = it }
+            .graphicsLayer {
+                alpha = cardOrigin?.rowAlpha(cardToken) ?: 1f
+                scaleX = scale
+                scaleY = scale
+            }
             .heightIn(min = 72.dp)
             .appleSurface(colors = themeColors, radius = Radius18)
+            .drawWithContent {
+                drawContent()
+                if (pressed && touchInput) {
+                    drawRect(themeColors.onSurface.copy(alpha = 0.04f))
+                }
+            }
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = { view.playPassCardClick(); onClick() }
+                onClick = {
+                    view.playPassCardClick()
+                    cardOrigin?.capture(cardToken, if (touchInput) cardCoordinates else null)
+                    onClick()
+                }
             )
             .padding(horizontal = Spacing14, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -134,16 +180,42 @@ internal fun CopyPasswordButton(
     contentDescription: String,
     copiedContentDescription: String,
     failureMessage: String,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    buttonSize: Dp = 44.dp,
+    touchSize: Dp = 48.dp,
+    filled: Boolean = true
 ) {
     val context = LocalContext.current
     val canCopy = enabled && text.isNotEmpty()
     var copyCount by remember(text) { mutableIntStateOf(0) }
     val copied = copyCount != 0
     val haptic = LocalHapticFeedback.current
+    val touchInput = LocalInputModeManager.current.inputMode == InputMode.Touch
+    val iconScale = remember(text) { Animatable(1f) }
+    val containerColor by animateColorAsState(
+        targetValue = when {
+            copied -> themeColors.successContainer
+            filled -> themeColors.surfaceVariant
+            else -> Color.Transparent
+        },
+        animationSpec = tween(
+            durationMillis = if (touchInput) MotionDuration.Fast else 0,
+            easing = MotionEasing.EnterExit
+        ),
+        label = "copy_button_bg"
+    )
 
     LaunchedEffect(text, copyCount) {
         if (copied) {
+            if (touchInput) {
+                iconScale.snapTo(0.85f)
+                iconScale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(MotionDuration.Standard, easing = MotionEasing.EnterExit)
+                )
+            } else {
+                iconScale.snapTo(1f)
+            }
             delay(COPY_FEEDBACK_DURATION_MS)
             copyCount = 0
         }
@@ -164,22 +236,35 @@ internal fun CopyPasswordButton(
             }
         },
         enabled = canCopy,
-        modifier = Modifier.semantics { if (copied) stateDescription = copiedContentDescription },
+        modifier = Modifier
+            .sizeIn(minWidth = touchSize, minHeight = touchSize)
+            .semantics { if (copied) stateDescription = copiedContentDescription },
         pressScale = MotionScale.Pressed
     ) {
         Box(
             modifier = Modifier
-                .size(48.dp)
-                .clip(RoundedCornerShape(Radius13))
-                .background(themeColors.surfaceVariant),
+                .sizeIn(minWidth = touchSize, minHeight = touchSize),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                contentDescription = contentDescription,
-                tint = if (!canCopy) themeColors.muted else if (copied) themeColors.success else themeColors.onSurfaceVariant,
-                modifier = Modifier.size(19.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(buttonSize)
+                    .clip(RoundedCornerShape(if (filled) Radius13 else Radius10))
+                    .background(containerColor),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                    contentDescription = contentDescription,
+                    tint = if (!canCopy) themeColors.muted else if (copied) themeColors.success else themeColors.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(19.dp)
+                        .graphicsLayer {
+                            scaleX = iconScale.value
+                            scaleY = iconScale.value
+                        }
+                )
+            }
         }
     }
 }
@@ -198,13 +283,33 @@ fun SimplePasswordListItem(
 ) {
     val themeColors = rememberThemeColors()
     val view = LocalView.current
+    val touchInput = LocalInputModeManager.current.inputMode == InputMode.Touch
     val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && touchInput) 0.982f else 1f,
+        animationSpec = tween(
+            durationMillis = if (!touchInput) 0 else if (pressed) MotionDuration.Press else MotionDuration.Release,
+            easing = MotionEasing.EnterExit
+        ),
+        label = "simple_list_item_scale"
+    )
 
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .heightIn(min = 72.dp)
             .appleSurface(colors = themeColors, radius = Radius18)
+            .drawWithContent {
+                drawContent()
+                if (pressed && touchInput) {
+                    drawRect(themeColors.onSurface.copy(alpha = 0.04f))
+                }
+            }
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,

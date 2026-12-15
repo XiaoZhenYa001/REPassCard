@@ -8,9 +8,7 @@ import androidx.paging.cachedIn
 import com.example.passcard.data.AppDatabase
 import com.example.passcard.data.PasswordRepository
 import com.example.passcard.data.PasswordHealthSnapshot
-import com.example.passcard.data.PasswordSecurityStats
 import com.example.passcard.data.PasswordSearch
-import com.example.passcard.data.ReusedPasswordGroup
 import com.example.passcard.ui.screens.PasswordItem
 import com.example.passcard.ui.screens.MainNavigationState
 import com.example.passcard.ui.screens.CloudOperationState
@@ -98,19 +96,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val categories: StateFlow<List<String>> = observeRepository("Categories failed", emptyList<String>()) { it.categories }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val allPasswords: StateFlow<List<PasswordItem>> = observeRepository("All passwords failed", emptyList<PasswordItem>()) { it.allPasswords }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val healthState: StateFlow<DataReadState<PasswordHealthSnapshot>> = combine(repositoryState, repositoryFailure) { repository, error -> repository to error }
         .flatMapLatest { (repository, error) ->
             if (repository != null) repository.healthSnapshot.readStates()
             else kotlinx.coroutines.flow.flowOf(DataReadState<PasswordHealthSnapshot>(isLoading = error == null, errorMessage = error?.message))
         }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DataReadState())
-
-    val securityStats: StateFlow<PasswordSecurityStats> = healthState.map { it.data?.stats ?: PasswordSecurityStats() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PasswordSecurityStats())
-    val weakPasswords: StateFlow<List<PasswordItem>> = healthState.map { it.data?.weakPasswords.orEmpty() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val reusedPasswordGroups: StateFlow<List<ReusedPasswordGroup>> = healthState.map { it.data?.reusedPasswordGroups.orEmpty() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private fun <T> observeRepository(scope: String, fallback: T, read: (PasswordRepository) -> Flow<T>): Flow<T> =
         repositoryState.filterNotNull().flatMapLatest { repository ->
@@ -201,6 +195,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     suspend fun getAllPasswordsSnapshot(): List<PasswordItem> {
         return awaitRepository().getAllPasswordItemsSnapshot()
+    }
+
+    suspend fun getPasswordById(id: String): PasswordItem? {
+        return withContext(Dispatchers.IO) {
+            awaitRepository().getPasswordById(id)
+        }
     }
 
     override fun onCleared() {

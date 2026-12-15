@@ -5,6 +5,8 @@ import android.content.ContextWrapper
 import android.widget.Toast
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -23,9 +25,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -157,6 +162,17 @@ fun LockScreen(
             Spacer(modifier = Modifier.height(Spacing32))
 
             // Keep the input still when submitting from the keyboard.
+            var passwordFocused by remember { mutableStateOf(false) }
+            val touchInput = LocalInputModeManager.current.inputMode == InputMode.Touch
+            val borderColor by animateColorAsState(
+                targetValue = when {
+                    errorMessage != null -> themeColors.error
+                    passwordFocused -> themeColors.primary
+                    else -> Color.Transparent
+                },
+                animationSpec = tween(if (touchInput) MotionDuration.Fast else 0, easing = MotionEasing.EnterExit),
+                label = "lock_input_border"
+            )
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -171,10 +187,11 @@ fun LockScreen(
                         .fillMaxWidth()
                         .heightIn(min = 56.dp)
                         .semantics { contentDescription = if (isZh) "主密码" else "Master password" }
+                        .onFocusChanged { passwordFocused = it.isFocused }
                         .appleSurface(colors = themeColors, radius = Radius16)
                         .border(
-                            width = if (errorMessage != null) 1.dp else 0.dp,
-                            color = if (errorMessage != null) themeColors.error else Color.Transparent,
+                            width = if (errorMessage != null || passwordFocused) 1.dp else 0.dp,
+                            color = borderColor,
                             shape = RoundedCornerShape(Radius16)
                         )
                         .padding(start = Spacing16, end = Spacing4, top = Spacing4, bottom = Spacing4),

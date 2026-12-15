@@ -111,9 +111,32 @@ fun rememberMainFileActions(
                     val flags = ImportDeduplication.duplicateFlags(
                         passwordSnapshot.map { it.importContent() }, selectedEntries.map { it.importContent() }
                     )
-                    val newPasswords = selectedEntries.filterIndexed { index, _ -> !flags[index] }.map { entry ->
+                    val existingIds = passwordSnapshot.map { it.id }.toSet()
+                    val existingByContent = passwordSnapshot.associateBy({ it.importContent() }, { it.id })
+                    val accepted = selectedEntries.filterIndexed { index, _ -> !flags[index] }
+                    val assignedIds = accepted.map { "import_${UUID.randomUUID()}" }
+                    val sourceIdToVaultId = HashMap<String, String>()
+                    selectedEntries.forEachIndexed { index, entry ->
+                        if (flags[index] && entry.sourceId.isNotBlank()) {
+                            existingByContent[entry.importContent()]?.let { existingId ->
+                                sourceIdToVaultId[entry.sourceId] = existingId
+                            }
+                        }
+                    }
+                    accepted.forEachIndexed { index, entry ->
+                        if (entry.sourceId.isNotBlank()) {
+                            sourceIdToVaultId[entry.sourceId] = assignedIds[index]
+                        }
+                    }
+                    val newPasswords = accepted.mapIndexed { index, entry ->
+                        val resolvedLink = when {
+                            entry.linkedAccountId.isBlank() -> ""
+                            entry.linkedAccountId in sourceIdToVaultId -> sourceIdToVaultId.getValue(entry.linkedAccountId)
+                            entry.linkedAccountId in existingIds -> entry.linkedAccountId
+                            else -> ""
+                        }
                         PasswordItem(
-                            id = "import_${UUID.randomUUID()}",
+                            id = assignedIds[index],
                             name = entry.service,
                             username = entry.username,
                             phone = entry.phone,
@@ -123,7 +146,9 @@ fun rememberMainFileActions(
                             category = entry.category,
                             note = entry.note,
                             iconType = entry.iconType,
-                            iconValue = entry.iconValue
+                            iconValue = entry.iconValue,
+                            linkedAccountId = if (resolvedLink == assignedIds[index]) "" else resolvedLink,
+                            customFields = entry.customFields
                         )
                     }
                     newPasswords to flags.count { it }
@@ -199,7 +224,10 @@ fun rememberMainFileActions(
                             note = password.note,
                             category = password.category,
                             iconType = password.iconType,
-                            iconValue = password.iconValue
+                            iconValue = password.iconValue,
+                            id = password.id,
+                            linkedAccountId = password.linkedAccountId,
+                            customFields = password.customFields
                         )
                     }
                     checkNotNull(resolver.openOutputStream(uri)).bufferedWriter(Charsets.UTF_8).use { writer ->
@@ -279,7 +307,10 @@ fun rememberMainFileActions(
                             sourceRow = entry.sourceRow,
                             isDuplicate = flags[index],
                             iconType = entry.iconType,
-                            iconValue = entry.iconValue
+                            iconValue = entry.iconValue,
+                            sourceId = entry.sourceId,
+                            linkedAccountId = entry.linkedAccountId,
+                            customFields = entry.customFields
                         )
                     }
                     val selectedIds = entries.filterNot { it.isDuplicate }.map { it.id }.toSet()
@@ -409,13 +440,13 @@ private data class PreparedImport(
 )
 
 private fun PasswordItem.importContent() = ImportRecordContent(
-    name, username, phone, email, password, note, category, iconType, iconValue, website
+    name, username, phone, email, password, note, category, iconType, iconValue, website, customFields
 )
 
 private fun PasswordEntryCsv.importContent() = ImportRecordContent(
-    service, username, phone, email, password, note, category, iconType, iconValue, website
+    service, username, phone, email, password, note, category, iconType, iconValue, website, customFields
 )
 
 private fun ImportEntry.importContent() = ImportRecordContent(
-    service, username, phone, email, password, note, category, iconType, iconValue, website
+    service, username, phone, email, password, note, category, iconType, iconValue, website, customFields
 )

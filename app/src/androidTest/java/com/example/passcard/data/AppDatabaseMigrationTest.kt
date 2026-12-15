@@ -65,6 +65,34 @@ class AppDatabaseMigrationTest {
         helper.close()
     }
 
+    @Test
+    fun migrationFourToFivePreservesDataAndAddsLinkAndCustomFields() {
+        val helper = createLegacyVersionTwoDatabase()
+        val database = helper.writableDatabase
+
+        AppDatabase.MIGRATION_2_3.migrate(database)
+        AppDatabase.MIGRATION_3_4.migrate(database)
+        AppDatabase.MIGRATION_4_5.migrate(database)
+
+        val columns = database.query("PRAGMA table_info(passwords)").use { cursor ->
+            val nameIndex = cursor.getColumnIndexOrThrow("name")
+            buildSet {
+                while (cursor.moveToNext()) add(cursor.getString(nameIndex))
+            }
+        }
+        assertTrue(columns.containsAll(setOf("website", "linkedAccountId", "customFieldsJson")))
+
+        database.query("SELECT name, website, linkedAccountId, customFieldsJson FROM passwords WHERE id = 'legacy-id'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("Legacy", cursor.getString(0))
+            assertEquals("", cursor.getString(1))
+            assertEquals("", cursor.getString(2))
+            assertEquals("[]", cursor.getString(3))
+        }
+
+        helper.close()
+    }
+
     private fun createLegacyVersionTwoDatabase(): SupportSQLiteOpenHelper {
         val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)
             .name(TEST_DATABASE)

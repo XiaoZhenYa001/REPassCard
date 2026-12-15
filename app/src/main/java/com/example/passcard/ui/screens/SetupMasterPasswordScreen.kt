@@ -1,6 +1,8 @@
 package com.example.passcard.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,8 +24,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
@@ -514,6 +519,13 @@ private fun PasswordInputField(
     imeAction: ImeAction = ImeAction.Next,
     onDone: (() -> Unit)? = null
 ) {
+    val touchInput = LocalInputModeManager.current.inputMode == InputMode.Touch
+    var focused by remember { mutableStateOf(false) }
+    val borderColor by animateColorAsState(
+        targetValue = if (focused && enabled) themeColors.primary else themeColors.border,
+        animationSpec = tween(if (touchInput) MotionDuration.Fast else 0, easing = MotionEasing.EnterExit),
+        label = "setup_input_border"
+    )
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = label,
@@ -529,9 +541,10 @@ private fun PasswordInputField(
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
                 .semantics { contentDescription = label }
+                .onFocusChanged { focused = it.isFocused }
                 .clip(RoundedCornerShape(14.dp))
                 .background(themeColors.surfaceVariant)
-                .border(1.dp, themeColors.border, RoundedCornerShape(14.dp))
+                .border(1.dp, borderColor, RoundedCornerShape(14.dp))
                 .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
                 .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
             textStyle = InputTextStyle.copy(color = themeColors.onBackground),

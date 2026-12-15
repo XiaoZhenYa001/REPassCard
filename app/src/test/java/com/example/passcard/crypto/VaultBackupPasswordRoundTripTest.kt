@@ -1,5 +1,6 @@
 package com.example.passcard.crypto
 
+import com.example.passcard.data.CustomField
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -25,6 +26,23 @@ class VaultBackupPasswordRoundTripTest {
     @Test fun olderRecordWithoutWebsiteRestoresWithEmptyWebsite() {
         val json = record.toJson().apply { remove("website") }
         assertEquals("", VaultPasswordRecord.fromJson(json).website)
+    }
+
+    @Test fun preservesLinkedAccountAndCustomFieldsAndDefaultsForOlderBackups() {
+        val rich = record.copy(
+            linkedAccountId = "google-work",
+            customFields = listOf(CustomField("国家/地区", "日本"), CustomField("PIN", "2026"))
+        )
+        val encryptedJson = crypto.encryptVault(listOf(rich), password, metadata).json
+        assertEquals(listOf(rich), crypto.decryptVault(encryptedJson, password).second)
+
+        val legacyJson = rich.toJson().apply {
+            remove("linkedAccountId")
+            remove("customFields")
+        }
+        val legacyRestored = VaultPasswordRecord.fromJson(legacyJson)
+        assertEquals("", legacyRestored.linkedAccountId)
+        assertEquals(emptyList<CustomField>(), legacyRestored.customFields)
     }
 
     @Test fun spacesCaseAndWrongPasswordsCannotDecrypt() {

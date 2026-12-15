@@ -1,6 +1,7 @@
 package com.example.passcard.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -8,6 +9,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Refresh
@@ -42,6 +45,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -89,6 +93,9 @@ import com.example.passcard.util.PreferencesManager
 import com.example.passcard.util.PasswordCharacterGroup
 import com.example.passcard.util.RandomPasswordGenerator
 import com.example.passcard.util.RandomPasswordSpec
+import kotlinx.coroutines.delay
+
+private val LENGTH_PRESETS = listOf(12, 16, 20, 24, 32)
 
 @Composable
 fun RandomPasswordSettingsScreen(
@@ -182,11 +189,9 @@ fun RandomPasswordSettingsScreen(
                 isZh = isZh,
                 onCopy = {
                     ClipboardHelper.copyToClipboard(context, preview, label = "Random Password", showToast = false)
-                    Toast.makeText(
-                        context,
-                        if (isZh) "已复制随机密码" else "Random password copied",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    if (inputModeManager.inputMode == InputMode.Touch) {
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
                 },
                 onRefresh = { preview = RandomPasswordGenerator.generate(spec) }
             )
@@ -225,10 +230,51 @@ fun RandomPasswordSettingsScreen(
                     )
                 )
                 Text(
-                    text = if (isZh) "可选范围：4 - 18 位" else "Range: 4 - 18 characters",
+                    text = if (isZh) "可选范围：4 - 32 位" else "Range: 4 - 32 characters",
                     style = MaterialTheme.typography.bodySmall,
                     color = themeColors.onSurfaceVariant
                 )
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing8),
+                    verticalArrangement = Arrangement.spacedBy(Spacing8)
+                ) {
+                    LENGTH_PRESETS.forEach { preset ->
+                        val selected = spec.length == preset
+                        PressableScale(
+                            onClick = {
+                                if (updateSpec(spec.copy(length = preset)) &&
+                                    inputModeManager.inputMode == InputMode.Touch
+                                ) {
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            }
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 34.dp)
+                                    .clip(RoundedCornerShape(Radius10))
+                                    .background(if (selected) themeColors.primaryLight else themeColors.surfaceVariant)
+                                    .then(
+                                        if (selected) Modifier.border(
+                                            1.dp,
+                                            themeColors.primary.copy(alpha = 0.4f),
+                                            RoundedCornerShape(Radius10)
+                                        ) else Modifier
+                                    )
+                                    .padding(horizontal = Spacing12, vertical = Spacing4),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = preset.toString(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selected) themeColors.primary else themeColors.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             SettingBlock {
@@ -278,6 +324,24 @@ private fun PreviewCard(
     onRefresh: () -> Unit
 ) {
     val themeColors = LocalThemeColors.current
+    val touchInput = LocalInputModeManager.current.inputMode == InputMode.Touch
+    var copied by remember(preview) { mutableStateOf(false) }
+    LaunchedEffect(preview, copied) {
+        if (copied) {
+            delay(1_200L)
+            copied = false
+        }
+    }
+    val copyContainerColor by animateColorAsState(
+        targetValue = if (copied) themeColors.successContainer else themeColors.surfaceVariant,
+        animationSpec = tween(if (touchInput) MotionDuration.Fast else 0, easing = MotionEasing.EnterExit),
+        label = "preview_copy_bg"
+    )
+    val animatedProgress by animateFloatAsState(
+        targetValue = strengthScore / 100f,
+        animationSpec = tween(if (touchInput) MotionDuration.Standard else 0, easing = MotionEasing.EnterExit),
+        label = "strength_progress"
+    )
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -292,18 +356,21 @@ private fun PreviewCard(
                 color = themeColors.onSurfaceVariant,
                 modifier = Modifier.weight(1f)
             )
-            PressableScale(onClick = onCopy) {
+            PressableScale(onClick = {
+                onCopy()
+                copied = true
+            }) {
                 Box(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(RoundedCornerShape(Radius10))
-                        .background(themeColors.surfaceVariant),
+                        .background(copyContainerColor),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.ContentCopy,
+                        imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
                         contentDescription = if (isZh) "复制密码" else "Copy password",
-                        tint = themeColors.onSurfaceVariant,
+                        tint = if (copied) themeColors.success else themeColors.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -333,7 +400,7 @@ private fun PreviewCard(
             modifier = Modifier.fillMaxWidth()
         )
         LinearProgressIndicator(
-            progress = { strengthScore / 100f },
+            progress = { animatedProgress },
             color = themeColors.primary,
             trackColor = themeColors.primaryLight,
             modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))

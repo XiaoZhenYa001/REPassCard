@@ -1,17 +1,15 @@
 package com.example.passcard.ui.components
 
-import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -21,6 +19,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -32,12 +33,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -52,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import com.example.passcard.ui.theme.IconBgPurple
 import com.example.passcard.ui.theme.MotionDuration
 import com.example.passcard.ui.theme.MotionEasing
+import com.example.passcard.ui.theme.MotionScale
 import com.example.passcard.ui.theme.ProfileIconSize
 import com.example.passcard.ui.theme.Radius10
 import com.example.passcard.ui.theme.Radius14
@@ -59,13 +59,120 @@ import com.example.passcard.ui.theme.Radius16
 import com.example.passcard.ui.theme.Radius18
 import com.example.passcard.ui.theme.SettingIconSize
 import com.example.passcard.ui.theme.SettingItemHeight
-import com.example.passcard.ui.theme.Spacing4
 import com.example.passcard.ui.theme.Spacing10
 import com.example.passcard.ui.theme.Spacing14
 import com.example.passcard.ui.theme.Spacing16
+import com.example.passcard.ui.theme.Spacing4
 import com.example.passcard.ui.theme.ThemeColors
 import com.example.passcard.ui.theme.appleSurface
 import com.example.passcard.ui.theme.rememberThemeColors
+
+@Composable
+fun SettingsGroupCard(
+    modifier: Modifier = Modifier,
+    colors: ThemeColors = rememberThemeColors(),
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .appleSurface(colors = colors, radius = Radius18),
+        content = content
+    )
+}
+
+@Composable
+fun SettingsGroupDivider(
+    colors: ThemeColors = rememberThemeColors()
+) {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 66.dp, end = Spacing16),
+        thickness = 0.5.dp,
+        color = colors.border
+    )
+}
+
+@Composable
+fun VaultProtectionCard(
+    hasMasterPassword: Boolean,
+    biometricEnabled: Boolean,
+    autoLockLabel: String,
+    isZh: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    colors: ThemeColors = rememberThemeColors()
+) {
+    val icon = if (hasMasterPassword) Icons.Outlined.VerifiedUser else Icons.Outlined.Shield
+    val iconTint = if (hasMasterPassword) colors.success else colors.warning
+    val iconBg = if (hasMasterPassword) colors.successContainer else colors.warningContainer
+    val title = if (hasMasterPassword) {
+        if (isZh) "主密码保护已开启" else "Master password active"
+    } else {
+        if (isZh) "尚未设置主密码" else "No master password set"
+    }
+    val subtitle = if (hasMasterPassword) {
+        val unlockMode = if (biometricEnabled) {
+            if (isZh) "生物识别已开启" else "Biometrics on"
+        } else {
+            if (isZh) "仅主密码解锁" else "Password only"
+        }
+        val lockText = if (isZh) "自动锁定：$autoLockLabel" else "Auto lock: $autoLockLabel"
+        "$unlockMode · $lockText"
+    } else {
+        if (isZh) "点击开启锁屏与生物识别保护" else "Tap to enable lock screen & biometric protection"
+    }
+
+    PressableScale(onClick = onClick, modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .appleSurface(colors = colors, radius = Radius18)
+                .padding(Spacing16),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing14)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(ProfileIconSize)
+                    .clip(RoundedCornerShape(Radius14))
+                    .background(iconBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(Spacing4)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.W700),
+                    color = colors.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = null,
+                tint = colors.muted,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
 
 @Composable
 fun SettingItem(
@@ -78,7 +185,8 @@ fun SettingItem(
     iconBackgroundColor: Color = IconBgPurple,
     onPositioned: ((offset: IntOffset, size: IntSize) -> Unit)? = null,
     colors: ThemeColors = rememberThemeColors(),
-    trailingIcon: ImageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight
+    trailingIcon: ImageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+    grouped: Boolean = false
 ) {
     val positionedModifier = if (onPositioned != null) {
         Modifier.onGloballyPositioned { coordinates ->
@@ -98,12 +206,16 @@ fun SettingItem(
             .then(positionedModifier)
     ) {
         val stackTrailing = maxWidth < 320.dp * LocalDensity.current.fontScale
-        PressableScale(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        PressableScale(
+            onClick = onClick,
+            modifier = Modifier.fillMaxWidth(),
+            pressScale = if (grouped) 0.985f else MotionScale.Pressed
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = SettingItemHeight)
-                    .appleSurface(colors = colors, radius = Radius16)
+                    .then(if (grouped) Modifier else Modifier.appleSurface(colors = colors, radius = Radius16))
                     .padding(horizontal = Spacing16, vertical = Spacing10),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing14)
@@ -158,20 +270,22 @@ fun SettingToggleItem(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     iconBackgroundColor: Color = IconBgPurple,
-    colors: ThemeColors = rememberThemeColors()
+    colors: ThemeColors = rememberThemeColors(),
+    grouped: Boolean = false
 ) {
     PressableScale(
         onClick = { onCheckedChange(!checked) },
         modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) {
             role = Role.Switch
             toggleableState = if (checked) ToggleableState.On else ToggleableState.Off
-        }
+        },
+        pressScale = if (grouped) 0.985f else MotionScale.Pressed
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = SettingItemHeight)
-                .appleSurface(colors = colors, radius = Radius16)
+                .then(if (grouped) Modifier else Modifier.appleSurface(colors = colors, radius = Radius16))
                 .padding(horizontal = Spacing16, vertical = Spacing10),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing14)
@@ -186,102 +300,6 @@ fun SettingToggleItem(
                 modifier = Modifier.weight(1f)
             )
             IosToggle(checked = checked, colors = colors)
-        }
-    }
-}
-
-@Composable
-fun ProfileCard(
-    userName: String,
-    userEmail: String,
-    modifier: Modifier = Modifier,
-    onClick: (() -> Unit)? = null,
-    @DrawableRes avatarResId: Int? = null,
-    colors: ThemeColors = rememberThemeColors()
-) {
-    if (onClick == null) {
-        ProfileCardContent(
-            userName = userName,
-            userEmail = userEmail,
-            avatarResId = avatarResId,
-            showChevron = false,
-            colors = colors,
-            modifier = modifier
-        )
-    } else {
-        PressableScale(onClick = onClick, modifier = modifier.fillMaxWidth()) {
-            ProfileCardContent(
-                userName = userName,
-                userEmail = userEmail,
-                avatarResId = avatarResId,
-                showChevron = true,
-                colors = colors
-            )
-        }
-    }
-}
-
-@Composable
-private fun ProfileCardContent(
-    userName: String,
-    userEmail: String,
-    @DrawableRes avatarResId: Int?,
-    showChevron: Boolean,
-    colors: ThemeColors,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .appleSurface(colors = colors, radius = Radius18)
-            .padding(Spacing16),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing16)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(ProfileIconSize)
-                .clip(RoundedCornerShape(Radius14))
-                .background(colors.surfaceVariant),
-            contentAlignment = Alignment.Center
-        ) {
-            if (avatarResId != null) {
-                Image(
-                    painter = painterResource(id = avatarResId),
-                    contentDescription = userName,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(Spacing4)
-                )
-            }
-        }
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(Spacing4)
-        ) {
-            Text(
-                text = userName,
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.W700),
-                color = colors.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = userEmail,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        if (showChevron) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                contentDescription = null,
-                tint = colors.muted,
-                modifier = Modifier.size(18.dp)
-            )
         }
     }
 }

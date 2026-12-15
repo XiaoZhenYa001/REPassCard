@@ -30,5 +30,7 @@ data class PasswordEntity(
     val revision: Long = 0L,
     val deviceId: String = "",
     val deletedAt: Long? = null,
-    @ColumnInfo(defaultValue = "''") val website: String = ""
+    @ColumnInfo(defaultValue = "''") val website: String = "",
+    @ColumnInfo(defaultValue = "''") val linkedAccountId: String = "",
+    @ColumnInfo(defaultValue = "'[]'") val customFieldsJson: String = "[]"
 )

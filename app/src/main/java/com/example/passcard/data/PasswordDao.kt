@@ -104,6 +104,15 @@ interface PasswordDao {
     
     @Query("DELETE FROM passwords WHERE id = :id")
     suspend fun deletePasswordById(id: String)
+
+    @Query("UPDATE passwords SET linkedAccountId = '' WHERE linkedAccountId = :id")
+    suspend fun clearLinkedAccountReferences(id: String)
+
+    @Transaction
+    suspend fun deletePasswordAndClearLinks(id: String) {
+        clearLinkedAccountReferences(id)
+        deletePasswordById(id)
+    }
     
     @Query("DELETE FROM passwords")
     suspend fun deleteAllPasswords()
