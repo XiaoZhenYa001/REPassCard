@@ -7,16 +7,13 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -633,27 +630,24 @@ fun EditScreen(
 
     val headerBorderColor by animateColorAsState(
         targetValue = if (isScrolled) themeColors.border else Color.Transparent,
-        animationSpec = tween(if (touchInput) MotionDuration.Standard else 0),
+        animationSpec = tween(if (touchInput) MotionDuration.Standard else 0, easing = MotionEasing.EnterExit),
         label = "editor_header_border"
     )
     val saveBgColor by animateColorAsState(
         targetValue = if (hasChanges) themeColors.primary else themeColors.primaryLight,
-        animationSpec = tween(if (touchInput) MotionDuration.Standard else 0),
+        animationSpec = tween(if (touchInput) MotionDuration.Standard else 0, easing = MotionEasing.EnterExit),
         label = "save_btn_bg"
     )
     val saveContentColor by animateColorAsState(
         targetValue = if (hasChanges) themeColors.onPrimary else themeColors.primary,
-        animationSpec = tween(if (touchInput) MotionDuration.Standard else 0),
+        animationSpec = tween(if (touchInput) MotionDuration.Standard else 0, easing = MotionEasing.EnterExit),
         label = "save_btn_fg"
     )
     val saveBorderColor by animateColorAsState(
         targetValue = if (hasChanges) Color.Transparent else themeColors.primary.copy(alpha = 0.24f),
-        animationSpec = tween(if (touchInput) MotionDuration.Standard else 0),
+        animationSpec = tween(if (touchInput) MotionDuration.Standard else 0, easing = MotionEasing.EnterExit),
         label = "save_btn_border"
     )
-
-    val expandDuration = if (touchInput) MotionDuration.Emphasized else 0
-    val collapseDuration = if (touchInput) MotionDuration.Exit else 0
 
     Box(
         modifier = modifier
@@ -818,13 +812,7 @@ fun EditScreen(
                     keyboardActions = keyboardActionsFor(afterAccount)
                 )
 
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = !hidePasswordRow,
-                    enter = expandVertically(tween(expandDuration, easing = MotionEasing.EnterExit)) +
-                        fadeIn(tween(expandDuration, easing = MotionEasing.EnterExit)),
-                    exit = shrinkVertically(tween(collapseDuration, easing = MotionEasing.EnterExit)) +
-                        fadeOut(tween(collapseDuration, easing = MotionEasing.EnterExit))
-                ) {
+                InlineDisclosure(expanded = !hidePasswordRow) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         EditGroupDivider()
                         val afterPassword = nextFocusAfter(passwordFocus)
@@ -835,7 +823,7 @@ fun EditScreen(
                             onValueChange = { uiState = uiState.copy(password = it) },
                             placeholder = if (isZh) "输入密码" else "Enter password",
                             isPassword = true,
-                            enabled = !isSaving,
+                            enabled = !isSaving && !hidePasswordRow,
                             focusRequester = passwordFocus,
                             flashTrigger = passwordFlashTrigger,
                             showDescription = if (isZh) "显示密码" else "Show password",
@@ -853,7 +841,7 @@ fun EditScreen(
                             ),
                             labelAction = {
                                 PressableScale(
-                                    enabled = !isSaving,
+                                    enabled = !isSaving && !hidePasswordRow,
                                     onClick = {
                                         focusManager.clearFocus()
                                         triggerHaptic()
@@ -889,13 +877,7 @@ fun EditScreen(
                                 }
                             },
                             supportingContent = {
-                                androidx.compose.animation.AnimatedVisibility(
-                                    visible = uiState.password.isNotEmpty() && passwordAssessment != null,
-                                    enter = expandVertically(tween(expandDuration, easing = MotionEasing.EnterExit)) +
-                                        fadeIn(tween(expandDuration, easing = MotionEasing.EnterExit)),
-                                    exit = shrinkVertically(tween(collapseDuration, easing = MotionEasing.EnterExit)) +
-                                        fadeOut(tween(collapseDuration, easing = MotionEasing.EnterExit))
-                                ) {
+                                InlineDisclosure(expanded = uiState.password.isNotEmpty() && passwordAssessment != null) {
                                     passwordAssessment?.let { assessment ->
                                         EditPasswordHealthBar(
                                             assessment = assessment,
@@ -910,13 +892,7 @@ fun EditScreen(
                 }
 
                 // Linked login account row (conditional)
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = uiState.linkedAccountId.isNotBlank(),
-                    enter = expandVertically(tween(expandDuration, easing = MotionEasing.EnterExit)) +
-                        fadeIn(tween(expandDuration, easing = MotionEasing.EnterExit)),
-                    exit = shrinkVertically(tween(collapseDuration, easing = MotionEasing.EnterExit)) +
-                        fadeOut(tween(collapseDuration, easing = MotionEasing.EnterExit))
-                ) {
+                InlineDisclosure(expanded = uiState.linkedAccountId.isNotBlank()) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         EditGroupDivider()
                         val targetName = linkedAccount?.name?.ifBlank { null }
@@ -928,7 +904,7 @@ fun EditScreen(
                             iconLabel = linkedAccount?.name.orEmpty(),
                             iconType = linkedAccount?.iconType ?: PasswordIconType.GENERATED,
                             iconValue = linkedAccount?.iconValue.orEmpty(),
-                            enabled = !isSaving,
+                            enabled = !isSaving && uiState.linkedAccountId.isNotBlank(),
                             canOpen = linkedAccount != null && onOpenLinkedRecord != null,
                             flashTrigger = linkFlashTrigger,
                             onClick = {
@@ -958,13 +934,7 @@ fun EditScreen(
 
             // Section 2: Additional Info (progressive disclosure — hidden when empty)
             val hasAdditionalInfo = visibleExtraFields.isNotEmpty() || uiState.customFields.isNotEmpty()
-            androidx.compose.animation.AnimatedVisibility(
-                visible = hasAdditionalInfo,
-                enter = expandVertically(tween(expandDuration, easing = MotionEasing.EnterExit)) +
-                    fadeIn(tween(expandDuration, easing = MotionEasing.EnterExit)),
-                exit = shrinkVertically(tween(collapseDuration, easing = MotionEasing.EnterExit)) +
-                    fadeOut(tween(collapseDuration, easing = MotionEasing.EnterExit))
-            ) {
+            InlineDisclosure(expanded = hasAdditionalInfo) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Spacer(modifier = Modifier.height(Spacing24))
                     EditSectionHeader(title = if (isZh) "附加信息" else "Additional info")
@@ -1119,13 +1089,7 @@ fun EditScreen(
             }
 
             // Section 3: Linked Platforms (reverse links pointing to this record)
-            androidx.compose.animation.AnimatedVisibility(
-                visible = linkedPlatforms.isNotEmpty(),
-                enter = expandVertically(tween(expandDuration, easing = MotionEasing.EnterExit)) +
-                    fadeIn(tween(expandDuration, easing = MotionEasing.EnterExit)),
-                exit = shrinkVertically(tween(collapseDuration, easing = MotionEasing.EnterExit)) +
-                    fadeOut(tween(collapseDuration, easing = MotionEasing.EnterExit))
-            ) {
+            InlineDisclosure(expanded = linkedPlatforms.isNotEmpty()) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Spacer(modifier = Modifier.height(Spacing24))
                     EditSectionHeader(title = if (isZh) "已关联的平台" else "Linked platforms")

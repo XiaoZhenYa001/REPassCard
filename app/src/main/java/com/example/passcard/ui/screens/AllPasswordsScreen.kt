@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,7 +23,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -79,6 +79,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AllPasswordsScreen(
     onBack: () -> Unit,
@@ -253,7 +254,13 @@ fun AllPasswordsScreen(
                             if (item != null) {
                                 PasswordListItem(
                                     name = item.name.ifBlank { if (isZh) "未命名记录" else "Untitled item" },
-                                    modifier = Modifier.padding(horizontal = Spacing20).padding(bottom = Spacing12),
+                                    modifier = Modifier
+                                        .animateItemPlacement(tween(
+                                            if (touchInput) MotionDuration.Standard else 0,
+                                            easing = MotionEasing.EnterExit
+                                        ))
+                                        .padding(horizontal = Spacing20)
+                                        .padding(bottom = Spacing12),
                                     email = item.accountLabel(),
                                     password = item.password,
                                     iconText = item.name.take(1).uppercase(),
@@ -298,7 +305,12 @@ fun AllPasswordsScreen(
                 scaleOut(targetScale = 0.88f, animationSpec = tween(duration, easing = MotionEasing.EnterExit))
         ) {
             PressableScale(
-                onClick = { scope.launch { listState.animateScrollToItem(0) } }
+                enabled = showScrollToTop,
+                onClick = {
+                    scope.launch {
+                        if (touchInput) listState.animateScrollToItem(0) else listState.scrollToItem(0)
+                    }
+                }
             ) {
                 Row(
                     modifier = Modifier

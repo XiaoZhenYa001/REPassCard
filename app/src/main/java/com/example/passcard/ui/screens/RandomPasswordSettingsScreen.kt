@@ -1,13 +1,9 @@
 package com.example.passcard.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
+import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -49,12 +45,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
@@ -62,7 +60,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -72,9 +69,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import android.widget.Toast
-import com.example.passcard.util.ClipboardHelper
+import com.example.passcard.ui.components.InlineDisclosure
 import com.example.passcard.ui.components.PressableScale
+import com.example.passcard.ui.components.rememberDisclosureProgress
 import com.example.passcard.ui.theme.LocalThemeColors
 import com.example.passcard.ui.theme.MotionDuration
 import com.example.passcard.ui.theme.MotionEasing
@@ -82,15 +79,16 @@ import com.example.passcard.ui.theme.Radius10
 import com.example.passcard.ui.theme.Radius12
 import com.example.passcard.ui.theme.Radius18
 import com.example.passcard.ui.theme.Radius24
-import com.example.passcard.ui.theme.Spacing4
-import com.example.passcard.ui.theme.Spacing8
 import com.example.passcard.ui.theme.Spacing10
 import com.example.passcard.ui.theme.Spacing12
 import com.example.passcard.ui.theme.Spacing16
 import com.example.passcard.ui.theme.Spacing20
+import com.example.passcard.ui.theme.Spacing4
+import com.example.passcard.ui.theme.Spacing8
 import com.example.passcard.ui.theme.appleSurface
-import com.example.passcard.util.PreferencesManager
+import com.example.passcard.util.ClipboardHelper
 import com.example.passcard.util.PasswordCharacterGroup
+import com.example.passcard.util.PreferencesManager
 import com.example.passcard.util.RandomPasswordGenerator
 import com.example.passcard.util.RandomPasswordSpec
 import kotlinx.coroutines.delay
@@ -449,13 +447,7 @@ private fun CharacterGroupPicker(
     onSelectionChange: (String) -> Unit
 ) {
     val themeColors = LocalThemeColors.current
-    val touchInput = LocalInputModeManager.current.inputMode == InputMode.Touch
-    val duration = if (touchInput) MotionDuration.Emphasized else 0
-    val chevron by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = tween(duration, easing = MotionEasing.EnterExit),
-        label = "character_group_chevron"
-    )
+    val progress = rememberDisclosureProgress(expanded)
     val label = group.label(isZh)
     Column(modifier = Modifier.fillMaxWidth()) {
         PressableScale(
@@ -473,7 +465,7 @@ private fun CharacterGroupPicker(
                 modifier = Modifier.fillMaxWidth()
                     .heightIn(min = 56.dp)
                     .clip(RoundedCornerShape(Radius12))
-                    .background(if (expanded) themeColors.primaryLight else themeColors.surfaceVariant)
+                    .drawBehind { drawRect(lerp(themeColors.surfaceVariant, themeColors.primaryLight, progress.value)) }
                     .padding(horizontal = Spacing12, vertical = Spacing8),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing8)
@@ -493,21 +485,13 @@ private fun CharacterGroupPicker(
                     imageVector = Icons.Outlined.ExpandMore,
                     contentDescription = null,
                     tint = themeColors.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = chevron }
+                    modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = progress.value * 180f }
                 )
             }
         }
-        // A bounded accordion must change layout height so the following headers remain reachable.
-        AnimatedVisibility(
-            visible = expanded,
-            enter = expandVertically(tween(duration, easing = MotionEasing.EnterExit), expandFrom = Alignment.Top) +
-                fadeIn(tween(duration, easing = MotionEasing.EnterExit)),
-            exit = shrinkVertically(tween(duration, easing = MotionEasing.EnterExit), shrinkTowards = Alignment.Top) +
-                fadeOut(tween(if (touchInput) MotionDuration.Exit else 0, easing = MotionEasing.EnterExit))
-        ) {
+        InlineDisclosure(expanded, progress) {
             Column(
                 modifier = Modifier.fillMaxWidth()
-                    .then(if (expanded) Modifier else Modifier.clearAndSetSemantics { })
                     .padding(top = Spacing8, bottom = Spacing4),
                 verticalArrangement = Arrangement.spacedBy(Spacing8)
             ) {

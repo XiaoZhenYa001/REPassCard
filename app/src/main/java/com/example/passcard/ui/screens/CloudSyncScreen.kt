@@ -2,18 +2,11 @@ package com.example.passcard.ui.screens
 
 import android.os.Build
 import android.widget.Toast
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,21 +23,23 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -79,27 +74,22 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
-import androidx.biometric.BiometricManager
-import androidx.biometric.BiometricPrompt
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import com.example.passcard.crypto.BackupPasswordPolicy
 import com.example.passcard.data.AutomaticBackupKeyStore
 import com.example.passcard.data.BiometricKeyStore
@@ -108,16 +98,17 @@ import com.example.passcard.data.PasswordEntity
 import com.example.passcard.data.toPasswordEntity
 import com.example.passcard.data.toPasswordItem
 import com.example.passcard.sync.AutomaticBackupScheduler
-import com.example.passcard.sync.CloudSyncRepository
-import com.example.passcard.sync.VaultBackupSummary
-import com.example.passcard.sync.VaultBackupSource
 import com.example.passcard.sync.CloudConditionalWriteCheckException
 import com.example.passcard.sync.CloudConnectionChangedException
-import com.example.passcard.sync.VaultMutationGate
+import com.example.passcard.sync.CloudSyncRepository
 import com.example.passcard.sync.CloudWriteConflictException
+import com.example.passcard.sync.VaultBackupSource
+import com.example.passcard.sync.VaultBackupSummary
+import com.example.passcard.sync.VaultMutationGate
+import com.example.passcard.ui.components.InlineDisclosure
+import com.example.passcard.ui.components.LoadingIndicator
+import com.example.passcard.ui.components.rememberDisclosureProgress
 import com.example.passcard.ui.theme.ElevationLevel
-import com.example.passcard.ui.theme.MotionDuration
-import com.example.passcard.ui.theme.MotionEasing
 import com.example.passcard.ui.theme.Radius18
 import com.example.passcard.ui.theme.Radius24
 import com.example.passcard.ui.theme.Spacing12
@@ -129,17 +120,16 @@ import com.example.passcard.ui.theme.softShadow
 import com.example.passcard.util.AuthHelper
 import com.example.passcard.util.AutoUploadFrequency
 import com.example.passcard.util.AutoUploadStatus
-import com.example.passcard.util.PreferencesManager
 import com.example.passcard.util.CloudConnection
+import com.example.passcard.util.PreferencesManager
 import com.example.passcard.util.SyncSecurityMode
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import com.example.passcard.ui.components.LoadingIndicator
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1137,12 +1127,7 @@ internal fun CloudDisclosureCard(
     content: @Composable ColumnScope.(enabled: Boolean) -> Unit
 ) {
     val touchInput = LocalInputModeManager.current.inputMode == InputMode.Touch
-    val duration = if (touchInput) MotionDuration.Emphasized else 0
-    val chevron = animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = tween(duration, easing = MotionEasing.EnterExit),
-        label = "cloud_disclosure_chevron"
-    )
+    val progress = rememberDisclosureProgress(expanded)
     val focusManager = LocalFocusManager.current
     val headerFocusRequester = remember { FocusRequester() }
     var contentHasFocus by remember { mutableStateOf(false) }
@@ -1206,25 +1191,15 @@ internal fun CloudDisclosureCard(
                 Icon(
                     Icons.Outlined.KeyboardArrowDown,
                     null,
-                    Modifier.size(22.dp).graphicsLayer { rotationZ = chevron.value },
+                    Modifier.size(22.dp).graphicsLayer { rotationZ = progress.value * 180f },
                     tint = themeColors.muted
                 )
             }
-            // Height is intentional here: following disclosures must move with this short accordion.
-            AnimatedVisibility(
-                visible = expanded,
-                enter = expandVertically(
-                    tween(duration, easing = MotionEasing.EnterExit), expandFrom = Alignment.Top
-                ) + fadeIn(tween(duration, easing = MotionEasing.EnterExit)),
-                exit = shrinkVertically(
-                    tween(duration, easing = MotionEasing.EnterExit), shrinkTowards = Alignment.Top
-                ) + fadeOut(tween(duration, easing = MotionEasing.EnterExit))
-            ) {
+            InlineDisclosure(expanded, progress) {
                 Column(
                     Modifier.fillMaxWidth()
                         .onFocusChanged { contentHasFocus = it.hasFocus }
                         .focusGroup()
-                        .then(if (expanded) Modifier else Modifier.clearAndSetSemantics { })
                 ) {
                     HorizontalDivider(Modifier.padding(horizontal = Spacing16), color = themeColors.border)
                     Column(

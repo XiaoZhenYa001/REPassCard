@@ -1,6 +1,5 @@
 package com.example.passcard.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -80,14 +79,15 @@ fun SearchBar(
         containerColor
     }
     val useFlatContainer = containerColor != Color.Unspecified
+    val duration = if (touchInput) MotionDuration.Fast else 0
     val borderColor by animateColorAsState(
         targetValue = if (focused) themeColors.primary else themeColors.border.copy(alpha = 0f),
-        animationSpec = tween(durationMillis = MotionDuration.Fast, easing = MotionEasing.EnterExit),
+        animationSpec = tween(durationMillis = duration, easing = MotionEasing.EnterExit),
         label = "search_border"
     )
     val iconColor by animateColorAsState(
         targetValue = if (focused) themeColors.primary else themeColors.muted,
-        animationSpec = tween(durationMillis = MotionDuration.Fast, easing = MotionEasing.EnterExit),
+        animationSpec = tween(durationMillis = duration, easing = MotionEasing.EnterExit),
         label = "search_icon"
     )
 
@@ -102,7 +102,7 @@ fun SearchBar(
                     Modifier.appleSurface(colors = themeColors, radius = Radius14)
                 }
             )
-            .border(width = if (focused) 1.dp else 0.dp, color = borderColor, shape = shape),
+            .border(width = 1.dp, color = borderColor, shape = shape),
         contentAlignment = Alignment.CenterStart
     ) {
         Row(
@@ -160,16 +160,14 @@ fun SearchBar(
             )
             // Keep the input width stable when the first character reveals the clear action.
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                val enterDuration = if (touchInput) MotionDuration.Fast else 0
-                val exitDuration = if (touchInput) MotionDuration.Fast else 0
                 androidx.compose.animation.AnimatedVisibility(
                     visible = value.isNotEmpty(),
-                    enter = fadeIn(tween(enterDuration, easing = MotionEasing.EnterExit)) +
-                        scaleIn(initialScale = 0.8f, animationSpec = tween(enterDuration, easing = MotionEasing.EnterExit)),
-                    exit = fadeOut(tween(exitDuration, easing = MotionEasing.EnterExit)) +
-                        scaleOut(targetScale = 0.8f, animationSpec = tween(exitDuration, easing = MotionEasing.EnterExit))
+                    enter = fadeIn(tween(duration, easing = MotionEasing.EnterExit)) +
+                        scaleIn(initialScale = 0.8f, animationSpec = tween(duration, easing = MotionEasing.EnterExit)),
+                    exit = fadeOut(tween(duration, easing = MotionEasing.EnterExit)) +
+                        scaleOut(targetScale = 0.8f, animationSpec = tween(duration, easing = MotionEasing.EnterExit))
                 ) {
-                    IconButton(onClick = { onValueChange("") }) {
+                    IconButton(enabled = value.isNotEmpty(), onClick = { onValueChange("") }) {
                         Icon(
                             Icons.Outlined.Close,
                             clearContentDescription,

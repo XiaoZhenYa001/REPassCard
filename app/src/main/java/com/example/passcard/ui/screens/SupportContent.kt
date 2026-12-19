@@ -1,5 +1,11 @@
 package com.example.passcard.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -26,12 +32,14 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Security
@@ -41,13 +49,28 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,13 +85,16 @@ import com.example.passcard.ui.theme.IconBgGreen
 import com.example.passcard.ui.theme.IconBgOrange
 import com.example.passcard.ui.theme.IconBgPurple
 import com.example.passcard.ui.theme.IconBgRed
+import com.example.passcard.ui.theme.MotionDuration
+import com.example.passcard.ui.theme.MotionEasing
 import com.example.passcard.ui.theme.Radius10
 import com.example.passcard.ui.theme.Radius12
-import com.example.passcard.ui.theme.Radius16
 import com.example.passcard.ui.theme.Radius18
 import com.example.passcard.ui.theme.Radius24
 import com.example.passcard.ui.theme.Spacing4
+import com.example.passcard.ui.theme.Spacing6
 import com.example.passcard.ui.theme.Spacing8
+import com.example.passcard.ui.theme.Spacing10
 import com.example.passcard.ui.theme.Spacing12
 import com.example.passcard.ui.theme.Spacing14
 import com.example.passcard.ui.theme.Spacing16
@@ -77,6 +103,9 @@ import com.example.passcard.ui.theme.Spacing24
 import com.example.passcard.ui.theme.ThemeColors
 import com.example.passcard.ui.theme.appleSurface
 import com.example.passcard.ui.theme.rememberThemeColors
+import kotlinx.coroutines.delay
+
+private const val USER_COMMUNITY_GROUP_ID = "1039889570"
 
 @Composable
 fun HelpContent(
@@ -381,6 +410,11 @@ fun AboutContent(
                 Spacer(modifier = Modifier.height(Spacing4))
             }
         }
+        CommunityGroupCard(
+            groupId = USER_COMMUNITY_GROUP_ID,
+            isZh = isZh,
+            themeColors = themeColors
+        )
         Text(
             text = "© 2026 XiaoZhen. " + if (isZh) "保留所有权利。" else "All rights reserved.",
             style = MaterialTheme.typography.bodySmall,
@@ -388,6 +422,141 @@ fun AboutContent(
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth()
         )
+    }
+}
+
+@Composable
+private fun CommunityGroupCard(
+    groupId: String,
+    isZh: Boolean,
+    themeColors: ThemeColors
+) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val touchInput = LocalInputModeManager.current.inputMode == InputMode.Touch
+    var copyCount by remember { mutableIntStateOf(0) }
+    val copied = copyCount > 0
+    val animDuration = if (touchInput) MotionDuration.Fast else 0
+
+    LaunchedEffect(copyCount) {
+        if (copied) {
+            delay(1_500L)
+            copyCount = 0
+        }
+    }
+
+    val badgeBg by animateColorAsState(
+        targetValue = if (copied) themeColors.successContainer else themeColors.primaryLight,
+        animationSpec = tween(animDuration, easing = MotionEasing.EnterExit),
+        label = "community_copy_bg"
+    )
+    val badgeFg by animateColorAsState(
+        targetValue = if (copied) themeColors.success else themeColors.primary,
+        animationSpec = tween(animDuration, easing = MotionEasing.EnterExit),
+        label = "community_copy_fg"
+    )
+
+    PressableScale(
+        onClick = {
+            val copiedOk = runCatching {
+                val clipboard = context.applicationContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                val label = if (isZh) "用户交流群" else "User Community"
+                clipboard.setPrimaryClip(ClipData.newPlainText(label, groupId))
+            }.isSuccess
+            if (copiedOk) {
+                copyCount++
+                if (touchInput) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                Toast.makeText(
+                    context,
+                    if (isZh) "已复制群号 $groupId" else "Copied group ID $groupId",
+                    Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                Toast.makeText(
+                    context,
+                    if (isZh) "无法复制群号" else "Could not copy group ID",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        },
+        pressScale = 0.985f,
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                if (copied) stateDescription = if (isZh) "已复制群号" else "Group ID copied"
+            }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .appleSurface(colors = themeColors, radius = Radius18)
+                .padding(Spacing16),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing12)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(Radius10))
+                    .background(IconBgBlue),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Groups,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(Spacing4)
+            ) {
+                Text(
+                    text = if (isZh) "用户交流群" else "User Community",
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.W700),
+                    color = themeColors.onBackground
+                )
+                Text(
+                    text = groupId,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.W600
+                    ),
+                    color = themeColors.primary
+                )
+                Text(
+                    text = if (isZh) "点击复制群号，欢迎反馈建议与交流体验" else "Tap to copy group ID for feedback and discussion",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = themeColors.onSurfaceVariant
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(Radius10))
+                    .background(badgeBg)
+                    .padding(horizontal = Spacing10, vertical = Spacing6),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing4)
+            ) {
+                Icon(
+                    imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                    contentDescription = null,
+                    tint = badgeFg,
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = if (copied) {
+                        if (isZh) "已复制" else "Copied"
+                    } else {
+                        if (isZh) "复制" else "Copy"
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.W600),
+                    color = badgeFg
+                )
+            }
+        }
     }
 }
 

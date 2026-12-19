@@ -67,10 +67,13 @@ import com.example.passcard.data.PasswordCategories
 import com.example.passcard.data.PasswordSearch
 import com.example.passcard.data.PasswordSecurityStats
 import com.example.passcard.ui.components.CategoryTagRow
+import com.example.passcard.ui.components.ChangingLabel
+import com.example.passcard.ui.components.InlineDisclosure
 import com.example.passcard.ui.components.LoadingIndicator
 import com.example.passcard.ui.components.PasswordListItem
 import com.example.passcard.ui.components.PasswordSearchBar
 import com.example.passcard.ui.components.PressableScale
+import com.example.passcard.ui.components.rememberDisclosureProgress
 import com.example.passcard.ui.theme.IconBgBlue
 import com.example.passcard.ui.theme.LocalThemeColors
 import com.example.passcard.ui.theme.MotionDuration
@@ -127,6 +130,7 @@ fun HomeContent(
     val isSearching = searchQuery.keyword.isNotBlank()
     val isFiltering = isSearching || selectedCategory != null
     val compactSearch = isSearching || (searchFocused && WindowInsets.isImeVisible)
+    val overview = rememberDisclosureProgress(!compactSearch, MotionDuration.Standard)
     val emptyVault = !isFiltering && !searchFocused && !isLoading && errorMessage == null &&
         passwordCount == 0 && passwordItems.isEmpty()
     val attentionCount = securityStats.weakCount + securityStats.reusedCount
@@ -139,9 +143,12 @@ fun HomeContent(
         state = scrollState,
         contentPadding = PaddingValues(horizontal = Spacing20, vertical = Spacing20)
     ) {
-        if (!compactSearch) {
-            item(key = "home_header", contentType = "header") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+        item(key = "home_header", contentType = "header") {
+            InlineDisclosure(!compactSearch, overview) {
+                Row(
+                    modifier = Modifier.padding(bottom = if (emptyVault) 0.dp else Spacing24),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(Spacing4)
@@ -154,7 +161,7 @@ fun HomeContent(
                         )
                     }
                     if (onLockVault != null) {
-                        IconButton(onClick = onLockVault) {
+                        IconButton(enabled = !compactSearch, onClick = onLockVault) {
                             Icon(
                                 Icons.Outlined.Lock,
                                 contentDescription = if (isZh) "立即锁定" else "Lock now",
@@ -168,23 +175,20 @@ fun HomeContent(
 
         if (!emptyVault) {
             item(key = "home_search", contentType = "search") {
-                Column {
-                    if (!compactSearch) Spacer(Modifier.height(Spacing24))
-                    PasswordSearchBar(
-                        value = searchQuery,
-                        onValueChange = onSearchQueryChange,
-                        placeholder = searchPlaceholder,
-                        isChinese = isZh,
-                        onFocusChanged = { searchFocused = it }
-                    )
-                }
+                PasswordSearchBar(
+                    value = searchQuery,
+                    onValueChange = onSearchQueryChange,
+                    placeholder = searchPlaceholder,
+                    isChinese = isZh,
+                    onFocusChanged = { searchFocused = it }
+                )
             }
         }
 
-        if (!compactSearch && !emptyVault) {
-            item(key = "search_metrics_spacing", contentType = "spacing") { Spacer(Modifier.height(Spacing24)) }
-            item(key = "home_metrics", contentType = "metrics") {
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
+        item(key = "home_metrics", contentType = "metrics") {
+            if (emptyVault) return@item
+            InlineDisclosure(!compactSearch, overview) {
+                BoxWithConstraints(Modifier.fillMaxWidth().padding(top = Spacing24)) {
                     val singleColumn = maxWidth < 280.dp * LocalDensity.current.fontScale
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
@@ -198,6 +202,7 @@ fun HomeContent(
                             icon = Icons.Outlined.VpnKey,
                             iconColor = IconBgBlue,
                             onClick = onOpenAllPasswords,
+                            enabled = !compactSearch,
                             modifier = Modifier.weight(1f)
                         )
                         HomeMetricCard(
@@ -211,6 +216,7 @@ fun HomeContent(
                             icon = Icons.Outlined.Shield,
                             iconColor = themeColors.primary,
                             onClick = onNavigateToSecurity,
+                            enabled = !compactSearch,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -330,6 +336,7 @@ private fun HomeMetricCard(
     valueSuffix: String? = null,
     subtitle: String? = null,
     subtitleColor: Color? = null,
+    enabled: Boolean = true,
     onClick: (() -> Unit)? = null
 ) {
     val themeColors = LocalThemeColors.current
@@ -373,7 +380,7 @@ private fun HomeMetricCard(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing4)) {
-                Text(
+                ChangingLabel(
                     text = value,
                     style = StatValueStyle,
                     color = themeColors.onBackground,
@@ -408,7 +415,7 @@ private fun HomeMetricCard(
     }
 
     if (onClick != null) {
-        PressableScale(onClick = onClick, modifier = modifier) {
+        PressableScale(onClick = onClick, enabled = enabled, modifier = modifier) {
             content()
         }
     } else {

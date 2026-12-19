@@ -1,23 +1,20 @@
 package com.example.passcard.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,7 +31,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -80,8 +81,8 @@ fun PasswordSearchBar(
     val fields = remember(extraField) {
         if (extraField == null) quickFields else quickFields + extraField
     }
-    val enterDuration = if (touchInput) MotionDuration.Standard else 0
-    val exitDuration = if (touchInput) MotionDuration.Exit else 0
+    val scopes = rememberDisclosureProgress(showScopes, MotionDuration.Standard)
+    val duration = if (touchInput) MotionDuration.Fast else 0
 
     Column {
         SearchBar(
@@ -95,13 +96,7 @@ fun PasswordSearchBar(
                 onFocusChanged(it)
             }
         )
-        AnimatedVisibility(
-            visible = showScopes,
-            enter = expandVertically(tween(enterDuration, easing = MotionEasing.EnterExit)) +
-                fadeIn(tween(enterDuration, easing = MotionEasing.EnterExit)),
-            exit = shrinkVertically(tween(exitDuration, easing = MotionEasing.EnterExit)) +
-                fadeOut(tween(exitDuration, easing = MotionEasing.EnterExit))
-        ) {
+        InlineDisclosure(showScopes, scopes) {
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(Spacing8),
                 contentPadding = PaddingValues(top = Spacing6, bottom = Spacing2)
@@ -115,7 +110,13 @@ fun PasswordSearchBar(
                         isChinese -> "按${label}搜索"
                         else -> "Search by $label"
                     }
+                    val selection = animateFloatAsState(
+                        targetValue = if (selected) 1f else 0f,
+                        animationSpec = tween(duration, easing = MotionEasing.EnterExit),
+                        label = "search_filter"
+                    )
                     PressableScale(
+                        enabled = showScopes,
                         onClick = {
                             onValueChange(value.copy(field = if (selected) null else field))
                             focusRequester.requestFocus()
@@ -134,14 +135,15 @@ fun PasswordSearchBar(
                                 modifier = Modifier
                                     .heightIn(min = 32.dp)
                                     .clip(RoundedCornerShape(Radius18))
-                                    .background(if (selected) themeColors.primaryLight else themeColors.surfaceVariant)
-                                    .then(
-                                        if (selected) Modifier.border(
-                                            1.dp,
-                                            themeColors.primary.copy(alpha = 0.35f),
-                                            RoundedCornerShape(Radius18)
-                                        ) else Modifier
-                                    )
+                                    .drawBehind {
+                                        val amount = selection.value
+                                        drawRect(lerp(themeColors.surfaceVariant, themeColors.primaryLight, amount))
+                                        if (amount > 0f) drawRoundRect(
+                                            color = themeColors.primary.copy(alpha = 0.35f * amount),
+                                            cornerRadius = CornerRadius(Radius18.toPx().coerceAtMost(size.height / 2f)),
+                                            style = Stroke(2.dp.toPx())
+                                        )
+                                    }
                                     .padding(horizontal = Spacing12, vertical = Spacing6),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -150,13 +152,18 @@ fun PasswordSearchBar(
                                     style = MaterialTheme.typography.labelMedium,
                                     color = if (selected) themeColors.primary else themeColors.onSurfaceVariant
                                 )
-                                if (selected) {
-                                    Spacer(Modifier.width(Spacing6))
+                                AnimatedVisibility(
+                                    visible = selected,
+                                    enter = expandHorizontally(tween(duration, easing = MotionEasing.EnterExit), Alignment.Start) +
+                                        fadeIn(tween(duration, easing = MotionEasing.EnterExit)),
+                                    exit = shrinkHorizontally(tween(duration, easing = MotionEasing.EnterExit), Alignment.Start) +
+                                        fadeOut(tween(duration, easing = MotionEasing.EnterExit))
+                                ) {
                                     Icon(
                                         imageVector = Icons.Outlined.Close,
                                         contentDescription = null,
                                         tint = themeColors.primary,
-                                        modifier = Modifier.size(14.dp)
+                                        modifier = Modifier.padding(start = Spacing6).size(14.dp)
                                     )
                                 }
                             }

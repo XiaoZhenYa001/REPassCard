@@ -213,7 +213,7 @@ fun TabBar(
             if (selectedBounds != null) {
                 val capsuleOffset = animateOffsetAsState(
                     targetValue = selectedBounds.topLeft,
-                    animationSpec = tween(navigationDuration, easing = MotionEasing.EnterExit),
+                    animationSpec = tween(navigationDuration, easing = MotionEasing.Drawer),
                     label = "navigation_capsule"
                 )
                 // Clip only the indicator layer, keeping the add button outside selection motion.
@@ -291,7 +291,7 @@ private fun IOSTabButton(
         targetValue = if (selected) activeColor else inactiveColor,
         animationSpec = tween(
             if (animateSelection) MotionDuration.Navigation else 0,
-            easing = MotionEasing.EnterExit
+            easing = MotionEasing.Drawer
         ),
         label = "navigation_tint"
     )

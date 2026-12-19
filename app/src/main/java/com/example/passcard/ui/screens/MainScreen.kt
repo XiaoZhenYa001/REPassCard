@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -235,37 +236,50 @@ fun MainContainer(
         val viewAllText = if (displayedLanguage == AppLanguage.CHINESE) "查看全部" else "View All"
 
         val themeOptions = remember(displayedLanguage) {
+            val isZh = displayedLanguage == AppLanguage.CHINESE
             listOf(
-                DropdownOption(if (displayedLanguage == AppLanguage.CHINESE) "浅色" else "Light", "LIGHT"),
-                DropdownOption(if (displayedLanguage == AppLanguage.CHINESE) "深色" else "Dark", "DARK"),
-                DropdownOption(if (displayedLanguage == AppLanguage.CHINESE) "跟随系统" else "System", "SYSTEM")
+                DropdownOption(
+                    label = if (isZh) "浅色" else "Light",
+                    value = "LIGHT",
+                    subtitle = if (isZh) "明亮通透" else "Bright & crisp",
+                    icon = Icons.Outlined.LightMode
+                ),
+                DropdownOption(
+                    label = if (isZh) "深色" else "Dark",
+                    value = "DARK",
+                    subtitle = if (isZh) "柔和护眼" else "Easy on eyes",
+                    icon = Icons.Outlined.DarkMode
+                ),
+                DropdownOption(
+                    label = if (isZh) "跟随系统" else "System",
+                    value = "SYSTEM",
+                    subtitle = if (isZh) "自动匹配系统" else "Match device",
+                    icon = Icons.Outlined.BrightnessAuto
+                )
             )
         }
-        val languageOptions = remember {
+        val languageOptions = remember(displayedLanguage) {
+            val isZh = displayedLanguage == AppLanguage.CHINESE
             listOf(
-                DropdownOption("中文", "CHINESE"),
-                DropdownOption("English", "ENGLISH")
+                DropdownOption(
+                    label = "中文",
+                    value = "CHINESE",
+                    subtitle = if (isZh) "简体中文" else "Simplified Chinese",
+                    badgeText = "中"
+                ),
+                DropdownOption(
+                    label = "English",
+                    value = "ENGLISH",
+                    subtitle = if (isZh) "英语" else "English",
+                    badgeText = "EN"
+                )
             )
         }
-        val themeOptionSet = remember(themeOptions) { DropdownOptionSet(themeOptions) }
-        val languageOptionSet = remember(languageOptions) { DropdownOptionSet(languageOptions) }
         val overlayState = remember(
-            uiState.showThemeDropdown,
-            uiState.themeDropdownOffset,
-            uiState.themeDropdownSize,
-            uiState.showLanguageDropdown,
-            uiState.languageDropdownOffset,
-            uiState.languageDropdownSize,
             uiState.showExportFormatPicker,
             uiState.fileOperationStage
         ) {
             MainOverlayUiState(
-                showThemeDropdown = uiState.showThemeDropdown,
-                themeDropdownOffset = uiState.themeDropdownOffset,
-                themeDropdownSize = uiState.themeDropdownSize,
-                showLanguageDropdown = uiState.showLanguageDropdown,
-                languageDropdownOffset = uiState.languageDropdownOffset,
-                languageDropdownSize = uiState.languageDropdownSize,
                 showExportFormatPicker = uiState.showExportFormatPicker,
                 fileOperationStage = uiState.fileOperationStage
             )
@@ -273,7 +287,6 @@ fun MainContainer(
 
         val currentThemeLabel = themeOptions.find { it.value == currentTheme }?.label
             ?: (if (displayedLanguage == AppLanguage.CHINESE) "浅色" else "Light")
-        val currentLanguageLabel = languageOptions.find { it.value == languageKey }?.label ?: "中文"
     val fileActions = rememberMainFileActions(
         readUiState = { uiState },
         currentLanguage = displayedLanguage,
@@ -299,7 +312,7 @@ fun MainContainer(
         if (tab == uiState.selectedTab) return
         appearanceTransition?.clear()
         val updateTab = {
-            uiState = uiState.copy(selectedTab = tab, showThemeDropdown = false, showLanguageDropdown = false)
+            uiState = uiState.copy(selectedTab = tab)
         }
         if (touchInput) {
             val logicalDirection = if (tab.ordinal > uiState.selectedTab.ordinal) 1 else -1
@@ -746,24 +759,39 @@ fun MainContainer(
                                 onNavigateToExport = {
                                     uiState = uiState.copy(showExportFormatPicker = true)
                                 },
-                                onThemeDropdownToggle = { offset, size ->
-                                    uiState = uiState.copy(
-                                        showThemeDropdown = !uiState.showThemeDropdown,
-                                        themeDropdownOffset = offset,
-                                        themeDropdownSize = size,
-                                        showLanguageDropdown = false
-                                    )
-                                },
+                                currentTheme = currentTheme,
                                 currentThemeLabel = currentThemeLabel,
-                                onLanguageDropdownToggle = { offset, size ->
-                                    uiState = uiState.copy(
-                                        showLanguageDropdown = !uiState.showLanguageDropdown,
-                                        languageDropdownOffset = offset,
-                                        languageDropdownSize = size,
-                                        showThemeDropdown = false
-                                    )
+                                themeOptions = themeOptions,
+                                onThemeSelected = { option, origin ->
+                                    if (option.value != currentTheme) {
+                                        val applyTheme = {
+                                            preferencesManager?.theme = option.value
+                                            onThemeChanged?.invoke()
+                                            Unit
+                                        }
+                                        val nextDark = when (option.value) {
+                                            "DARK" -> true
+                                            "SYSTEM" -> context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+                                            else -> false
+                                        }
+                                        tabTransition.clear()
+                                        if (appearanceTransition != null && nextDark != themeColors.isDark && touchInput) {
+                                            appearanceTransition.requestTheme(origin, applyTheme)
+                                        } else {
+                                            appearanceTransition?.clear()
+                                            applyTheme()
+                                        }
+                                    }
                                 },
-                                currentLanguageLabel = currentLanguageLabel,
+                                languageOptions = languageOptions,
+                                onLanguageSelected = { option ->
+                                    if (option.value != languageKey) {
+                                        tabTransition.clear()
+                                        appearanceTransition?.clear()
+                                        preferencesManager?.language = option.value
+                                        onThemeChanged?.invoke()
+                                    }
+                                },
                                 onNavigateToHelp = { uiState = uiState.copy(route = MainRoute.Help) },
                                 onNavigateToPrivacy = { uiState = uiState.copy(route = MainRoute.Privacy) },
                                 onNavigateToAbout = { uiState = uiState.copy(route = MainRoute.About) },
@@ -838,51 +866,6 @@ fun MainContainer(
         MainOverlayLayer(
             state = overlayState,
             currentLanguage = displayedLanguage,
-            currentTheme = currentTheme,
-            languageKey = languageKey,
-            themeOptions = themeOptionSet,
-            languageOptions = languageOptionSet,
-            onDismissTheme = { uiState = uiState.copy(showThemeDropdown = false) },
-            onThemeSelected = { option, origin ->
-                uiState = uiState.copy(showThemeDropdown = false)
-                if (option.value != currentTheme) {
-                    val applyTheme = {
-                        preferencesManager?.theme = option.value
-                        onThemeChanged?.invoke()
-                        Unit
-                    }
-                    val nextDark = when (option.value) {
-                        "DARK" -> true
-                        "SYSTEM" -> context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-                        else -> false
-                    }
-                    tabTransition.clear()
-                    if (appearanceTransition != null && nextDark != themeColors.isDark && touchInput) {
-                        appearanceTransition.requestTheme(origin, applyTheme)
-                    } else {
-                        appearanceTransition?.clear()
-                        applyTheme()
-                    }
-                }
-            },
-            onDismissLanguage = { uiState = uiState.copy(showLanguageDropdown = false) },
-            onLanguageSelected = { option ->
-                uiState = uiState.copy(showLanguageDropdown = false)
-                if (option.value != languageKey) {
-                    val applyLanguage = {
-                        preferencesManager?.language = option.value
-                        onThemeChanged?.invoke()
-                        Unit
-                    }
-                    tabTransition.clear()
-                    if (appearanceTransition != null && touchInput) {
-                        appearanceTransition.requestLanguage(applyLanguage)
-                    } else {
-                        appearanceTransition?.clear()
-                        applyLanguage()
-                    }
-                }
-            },
             onExportFormatSelected = { format ->
                 uiState = uiState.copy(showExportFormatPicker = false)
                 fileActions.requestExport(format)
@@ -974,32 +957,27 @@ private fun mainRouteTransition(
     }
 
     val direction = if (layoutDirection == LayoutDirection.Rtl) -1 else 1
-    val transition = when (mainNavigationDirection(initialRoute, targetRoute)) {
-        MainNavigationDirection.FORWARD -> {
-            slideInHorizontally(
-                initialOffsetX = { width -> direction * width / 12 },
-                animationSpec = tween(MotionDuration.Emphasized, easing = MotionEasing.EnterExit)
-            ) + fadeIn(tween(MotionDuration.Standard, easing = MotionEasing.EnterExit)) togetherWith slideOutHorizontally(
-                targetOffsetX = { width -> -direction * width / 24 },
-                animationSpec = tween(MotionDuration.Exit, easing = MotionEasing.EnterExit)
-            ) + fadeOut(tween(MotionDuration.Exit, easing = MotionEasing.EnterExit))
-        }
-
-        MainNavigationDirection.BACKWARD -> {
-            slideInHorizontally(
-                initialOffsetX = { width -> -direction * width / 24 },
-                animationSpec = tween(MotionDuration.Emphasized, easing = MotionEasing.EnterExit)
-            ) + fadeIn(tween(MotionDuration.Standard, easing = MotionEasing.EnterExit)) togetherWith slideOutHorizontally(
-                targetOffsetX = { width -> direction * width / 12 },
-                animationSpec = tween(MotionDuration.Exit, easing = MotionEasing.EnterExit)
-            ) + fadeOut(tween(MotionDuration.Exit, easing = MotionEasing.EnterExit))
-        }
-
-        MainNavigationDirection.REPLACE -> {
-            fadeIn(tween(MotionDuration.Standard, easing = MotionEasing.EnterExit)) togetherWith
-                fadeOut(tween(MotionDuration.Fast, easing = MotionEasing.EnterExit))
-        }
+    val movement = tween<IntOffset>(MotionDuration.Navigation, easing = MotionEasing.Drawer)
+    val depth = targetRoute.navigationDepth().toFloat()
+    // Push and pop traverse the same path. Only the foreground page needs a fading layer.
+    return when (mainNavigationDirection(initialRoute, targetRoute)) {
+        MainNavigationDirection.FORWARD -> ContentTransform(
+            targetContentEnter = slideInHorizontally(movement) { direction * it / 6 } +
+                fadeIn(tween(MotionDuration.Standard, easing = MotionEasing.EnterExit)),
+            initialContentExit = slideOutHorizontally(movement) { -direction * it / 12 },
+            targetContentZIndex = depth
+        )
+        MainNavigationDirection.BACKWARD -> ContentTransform(
+            targetContentEnter = slideInHorizontally(movement) { -direction * it / 12 },
+            initialContentExit = slideOutHorizontally(movement) { direction * it / 6 } +
+                fadeOut(tween(MotionDuration.Standard, easing = MotionEasing.EnterExit)),
+            targetContentZIndex = depth
+        )
+        MainNavigationDirection.REPLACE -> ContentTransform(
+            targetContentEnter = fadeIn(tween(MotionDuration.Standard, easing = MotionEasing.EnterExit)),
+            initialContentExit = fadeOut(tween(MotionDuration.Fast, easing = MotionEasing.EnterExit)),
+            targetContentZIndex = depth
+        )
     }
-    return transition
 }
 

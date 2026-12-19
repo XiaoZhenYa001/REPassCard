@@ -22,7 +22,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
@@ -30,9 +33,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.passcard.data.CustomField
+import com.example.passcard.ui.components.ChangingLabel
 import com.example.passcard.ui.components.OnCredentialSurfacePaused
 import com.example.passcard.ui.components.PasswordIcon
 import com.example.passcard.ui.theme.LocalThemeColors
+import com.example.passcard.ui.theme.MotionDuration
+import com.example.passcard.ui.theme.MotionEasing
 import com.example.passcard.util.ImportIssue
 import kotlinx.coroutines.launch
 
@@ -200,7 +206,7 @@ fun ImportPreviewScreen(
                             color = colors.onBackground,
                             modifier = Modifier.weight(1f)
                         )
-                        Text(
+                        ChangingLabel(
                             text = "$selectedCount / ${entries.size}",
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.onSurfaceVariant,
@@ -218,12 +224,14 @@ fun ImportPreviewScreen(
                     ) {
                         Icon(Icons.Outlined.Info, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(
+                        ChangingLabel(
                             text = if (showIssues) {
                                 if (isZh) "收起异常记录" else "Hide issues"
                             } else {
                                 if (isZh) "查看 ${issues.size} 条异常" else "View ${issues.size} issues"
-                            }
+                            },
+                            style = LocalTextStyle.current,
+                            color = LocalContentColor.current
                         )
                     }
                 }
@@ -353,9 +361,10 @@ private fun ImportEntryItem(
 ) {
     val colors = LocalThemeColors.current
     val isZh = currentLanguage == AppLanguage.CHINESE
-    val containerColor by animateColorAsState(
+    val touch = LocalInputModeManager.current.inputMode == InputMode.Touch
+    val containerColor = animateColorAsState(
         targetValue = if (selected) colors.primary.copy(alpha = 0.08f).compositeOver(colors.surface) else colors.surface,
-        animationSpec = tween(140),
+        animationSpec = tween(if (touch) MotionDuration.Standard else 0, easing = MotionEasing.EnterExit),
         label = "import_entry_selection"
     )
     val accountText = remember(entry.username, entry.phone, entry.email) {
@@ -364,13 +373,14 @@ private fun ImportEntryItem(
 
     Card(
         modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = containerColor),
+        colors = CardDefaults.cardColors(containerColor = colors.surface),
         border = BorderStroke(1.dp, if (selected) colors.primary.copy(alpha = 0.35f) else colors.border),
         shape = RoundedCornerShape(16.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .drawBehind { drawRect(containerColor.value) }
                 .toggleable(value = selected, enabled = enabled, role = Role.Checkbox, onValueChange = onToggleSelected)
                 .padding(start = 4.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.Top

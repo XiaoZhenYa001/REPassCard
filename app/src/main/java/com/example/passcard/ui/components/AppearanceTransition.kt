@@ -202,7 +202,8 @@ class AppearanceTransitionController internal constructor() {
                 AppearanceMotion.LANGUAGE -> MotionDuration.Language.toLong()
                 AppearanceMotion.NAVIGATION -> MotionDuration.Navigation.toLong()
             }
-            interpolator = TimeInterpolator { MotionEasing.EnterExit.transform(it) }
+            val easing = if (navigation) MotionEasing.Drawer else MotionEasing.EnterExit
+            interpolator = TimeInterpolator { easing.transform(it) }
             addUpdateListener {
                 if (generation == requestGeneration) progress = it.animatedValue as Float
             }

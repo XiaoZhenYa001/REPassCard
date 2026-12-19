@@ -154,7 +154,7 @@ fun SecurityScoreCard(
         }
 
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing8)) {
-            Text(
+            ChangingLabel(
                 text = if (hasPasswords) safeScore.toString() else "—",
                 style = SecurityScoreStyle,
                 color = Color.White,
@@ -231,7 +231,7 @@ fun SecurityStatCard(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(Spacing4)) {
-                Text(text = value, style = StatValueStyle, color = valueColor)
+                ChangingLabel(text = value, style = StatValueStyle, color = valueColor)
                 Text(
                     text = label,
                     style = MaterialTheme.typography.bodySmall,

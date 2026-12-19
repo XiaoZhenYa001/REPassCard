@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -119,6 +120,7 @@ import com.example.passcard.ui.theme.Spacing4
 import com.example.passcard.ui.theme.Spacing6
 import com.example.passcard.ui.theme.Spacing8
 import com.example.passcard.ui.theme.ThemeColors
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -148,7 +150,8 @@ internal fun PasswordDetailsSheet(
     val scrollState = remember(password.id) { ScrollState(0) }
 
     val openProgress = remember { Animatable(if (touchInput) 0f else 1f) }
-    val dragOffsetPx = remember { Animatable(0f) }
+    var dragOffsetPx by remember { mutableFloatStateOf(0f) }
+    var settling by remember { mutableStateOf<Job?>(null) }
     var viewportWidthPx by remember { mutableFloatStateOf(0f) }
     var viewportHeightPx by remember { mutableFloatStateOf(0f) }
     var rootOriginInWindow by remember { mutableStateOf(Offset.Zero) }
@@ -159,7 +162,7 @@ internal fun PasswordDetailsSheet(
 
     fun effectiveFraction(): Float {
         val dragFraction = if (sheetHeightPx > 0f) {
-            (dragOffsetPx.value / sheetHeightPx).coerceIn(0f, 1f)
+            (dragOffsetPx / sheetHeightPx).coerceIn(0f, 1f)
         } else {
             0f
         }
@@ -195,6 +198,7 @@ internal fun PasswordDetailsSheet(
 
     fun dismissSheet() {
         if (closing) return
+        settling?.cancel()
         showingPassword = false
         closing = true
         if (!touchInput) {
@@ -203,14 +207,15 @@ internal fun PasswordDetailsSheet(
             return
         }
         scope.launch {
-            if (dragOffsetPx.value > 0f && sheetHeightPx > 0f) {
-                dragOffsetPx.animateTo(
+            if (dragOffsetPx > 0f && sheetHeightPx > 0f) {
+                animate(
+                    initialValue = dragOffsetPx,
                     targetValue = sheetHeightPx,
                     animationSpec = tween(
                         durationMillis = MotionDuration.Exit + 60,
                         easing = MotionEasing.EnterExit
                     )
-                )
+                ) { value, _ -> dragOffsetPx = value }
             } else {
                 openProgress.animateTo(
                     targetValue = 0f,
@@ -225,28 +230,39 @@ internal fun PasswordDetailsSheet(
         }
     }
 
+    // Update synchronously so nested scroll consumes exactly the distance drawn this frame.
+    fun dragBy(delta: Float): Float {
+        if (closing || sheetHeightPx <= 0f) return 0f
+        settling?.cancel()
+        val before = dragOffsetPx
+        dragOffsetPx = (before + delta).coerceIn(0f, sheetHeightPx)
+        return dragOffsetPx - before
+    }
+
     fun settleDrag(velocityY: Float) {
-        if (closing) return
-        val height = sheetHeightPx
-        val offset = dragOffsetPx.value
-        val threshold = (height * 0.24f).coerceIn(110f, 280f)
-        if (offset > threshold || (offset > 24f && velocityY > 850f)) {
+        if (closing || dragOffsetPx <= 0f || settling?.isActive == true) return
+        val threshold = with(density) { (sheetHeightPx * 0.24f).coerceIn(48.dp.toPx(), 112.dp.toPx()) }
+        val fling = with(density) { dragOffsetPx > 10.dp.toPx() && velocityY > 360.dp.toPx() }
+        if (dragOffsetPx > threshold || fling) {
             dismissSheet()
-        } else if (offset > 0f) {
-            scope.launch {
-                dragOffsetPx.animateTo(
+        } else {
+            settling = scope.launch {
+                animate(
+                    initialValue = dragOffsetPx,
                     targetValue = 0f,
+                    initialVelocity = velocityY,
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioNoBouncy,
                         stiffness = Spring.StiffnessMediumLow
                     )
-                )
+                ) { value, _ -> dragOffsetPx = value.coerceIn(0f, sheetHeightPx) }
             }
         }
     }
 
     fun triggerEdit() {
         if (closing) return
+        settling?.cancel()
         showingPassword = false
         closing = true
         handedOffToEdit = true
@@ -265,18 +281,15 @@ internal fun PasswordDetailsSheet(
         onExpandToEdit(geometry, sheetHeightPx, scrollState.value)
     }
 
-    BackHandler(enabled = !closing) { dismissSheet() }
+    BackHandler { dismissSheet() }
 
-    val nestedScrollConnection = remember(scope) {
+    val nestedScrollConnection = remember(scope, density, touchInput) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (closing) return Offset.Zero
                 val dy = available.y
-                if (dy < 0f && dragOffsetPx.value > 0f) {
-                    val next = (dragOffsetPx.value + dy).coerceAtLeast(0f)
-                    val consumed = next - dragOffsetPx.value
-                    scope.launch { dragOffsetPx.snapTo(next) }
-                    return Offset(0f, consumed)
+                if (dy < 0f && dragOffsetPx > 0f && source == NestedScrollSource.Drag) {
+                    return Offset(0f, dragBy(dy))
                 }
                 return Offset.Zero
             }
@@ -289,15 +302,13 @@ internal fun PasswordDetailsSheet(
                 if (closing) return Offset.Zero
                 val dy = available.y
                 if (dy > 0f && source == NestedScrollSource.Drag) {
-                    val next = (dragOffsetPx.value + dy).coerceAtLeast(0f)
-                    scope.launch { dragOffsetPx.snapTo(next) }
-                    return Offset(0f, dy)
+                    return Offset(0f, dragBy(dy))
                 }
                 return Offset.Zero
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (dragOffsetPx.value > 0f) {
+                if (dragOffsetPx > 0f) {
                     settleDrag(available.y)
                     return available
                 }
@@ -305,7 +316,7 @@ internal fun PasswordDetailsSheet(
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (dragOffsetPx.value > 0f) {
+                if (dragOffsetPx > 0f) {
                     settleDrag(available.y)
                 }
                 return Velocity.Zero
@@ -313,12 +324,7 @@ internal fun PasswordDetailsSheet(
         }
     }
 
-    val handleDragState = rememberDraggableState { delta ->
-        if (!closing) {
-            val next = (dragOffsetPx.value + delta).coerceAtLeast(0f)
-            scope.launch { dragOffsetPx.snapTo(next) }
-        }
-    }
+    val handleDragState = rememberDraggableState { delta -> dragBy(delta) }
 
     val sheetPaneTitle = password.name.ifBlank { if (zh) "密码详情" else "Password details" }
 
@@ -400,7 +406,7 @@ internal fun PasswordDetailsSheet(
             Modifier
                 .graphicsLayer {
                     val hiddenOffset = (1f - openProgress.value) * size.height
-                    translationY = (hiddenOffset + dragOffsetPx.value).coerceAtLeast(0f)
+                    translationY = (hiddenOffset + dragOffsetPx).coerceAtLeast(0f)
                 }
                 .clip(RoundedCornerShape(topStart = Radius24, topEnd = Radius24))
                 .background(colors.surface)
@@ -434,7 +440,9 @@ internal fun PasswordDetailsSheet(
                     } else {
                         fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                     }
-                    anim.using(SizeTransform(clip = false))
+                    anim.using(SizeTransform(clip = true) { _, _ ->
+                        tween(if (touchInput) MotionDuration.Emphasized else 0, easing = MotionEasing.Drawer)
+                    })
                 },
                 label = "details_record_switch"
             ) { currentPassword ->
@@ -455,13 +463,14 @@ internal fun PasswordDetailsSheet(
                     scrollState = currentScroll,
                     showingPassword = showingPassword && currentPassword.id == password.id,
                     onTogglePassword = { showingPassword = !showingPassword },
-                    interactive = !closing,
+                    interactive = !closing && currentPassword.id == password.id,
                     handleAlpha = controlsAlphaProvider,
                     controlsAlpha = controlsAlphaProvider,
                     handleModifier = Modifier.draggable(
                         state = handleDragState,
                         orientation = Orientation.Vertical,
                         enabled = !closing,
+                        onDragStarted = { settling?.cancel() },
                         onDragStopped = { velocity -> settleDrag(velocity) }
                     ),
                     onEditClick = ::triggerEdit,

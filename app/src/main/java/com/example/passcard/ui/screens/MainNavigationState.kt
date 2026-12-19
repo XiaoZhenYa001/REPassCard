@@ -2,8 +2,6 @@ package com.example.passcard.ui.screens
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import com.example.passcard.data.PasswordSearch
 import com.example.passcard.ui.components.TabItem
 import com.example.passcard.util.ImportIssue
@@ -37,12 +35,6 @@ data class MainUiState(
     val fileOperationStage: FileOperationStage? = null,
     val selectedCategory: String? = null,
     val searchQuery: PasswordSearch = PasswordSearch(),
-    val showThemeDropdown: Boolean = false,
-    val themeDropdownOffset: IntOffset = IntOffset.Zero,
-    val themeDropdownSize: IntSize = IntSize.Zero,
-    val showLanguageDropdown: Boolean = false,
-    val languageDropdownOffset: IntOffset = IntOffset.Zero,
-    val languageDropdownSize: IntSize = IntSize.Zero,
     val showExportFormatPicker: Boolean = false
 ) {
     val isImportBusy: Boolean
@@ -92,7 +84,7 @@ internal fun mainNavigationDirection(
     }
 }
 
-private fun MainRoute.navigationDepth(): Int {
+internal fun MainRoute.navigationDepth(): Int {
     return when (this) {
         MainRoute.Tabs -> 0
         is MainRoute.EditPassword -> returnRoute.navigationDepth() + 1
