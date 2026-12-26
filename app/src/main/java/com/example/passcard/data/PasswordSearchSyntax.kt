@@ -1,11 +1,21 @@
 package com.example.passcard.data
 
 data class PasswordSearch(
-    val keyword: String,
+    val keyword: String = "",
     val field: PasswordSearchField? = null
 ) {
-    val prefix: String = "$keyword%"
-    val contains: String = "%$keyword%"
+    private val escapedKeyword = keyword
+        .replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
+
+    val prefix: String get() = "$escapedKeyword%"
+    val contains: String get() = "%$escapedKeyword%"
+
+    internal fun normalized(): PasswordSearch {
+        val term = keyword.trim()
+        return if (term.isEmpty()) PasswordSearch() else copy(keyword = term)
+    }
 }
 
 enum class PasswordSearchField(val column: String) {
@@ -13,15 +23,19 @@ enum class PasswordSearchField(val column: String) {
     USERNAME("username"),
     PHONE("phone"),
     EMAIL("email"),
+    WEBSITE("website"),
     PASSWORD("password"),
     CATEGORY("category"),
-    NOTE("note")
+    NOTE("note"),
+    CUSTOM("custom")
 }
 
 object PasswordSearchSyntax {
     fun parse(rawQuery: String): PasswordSearch {
         val trimmed = rawQuery.trim()
-        if (!trimmed.startsWith("/t", ignoreCase = true)) {
+        val hasTypeCommand = trimmed.startsWith("/t", ignoreCase = true) &&
+            (trimmed.length == 2 || trimmed[2].isWhitespace())
+        if (!hasTypeCommand) {
             return PasswordSearch(keyword = trimmed)
         }
 
@@ -41,9 +55,11 @@ object PasswordSearchSyntax {
             "用户名", "账号", "账户", "user", "username", "account" -> PasswordSearchField.USERNAME
             "手机号", "手机", "电话", "phone", "mobile", "tel" -> PasswordSearchField.PHONE
             "邮箱", "邮件", "email", "mail" -> PasswordSearchField.EMAIL
+            "网址", "网站", "域名", "website", "url", "domain" -> PasswordSearchField.WEBSITE
             "密码", "password", "pwd" -> PasswordSearchField.PASSWORD
             "分类", "类别", "category", "tag" -> PasswordSearchField.CATEGORY
             "备注", "笔记", "note", "memo", "remark" -> PasswordSearchField.NOTE
+            "自定义", "自定义字段", "字段", "custom", "field" -> PasswordSearchField.CUSTOM
             else -> null
         }
     }

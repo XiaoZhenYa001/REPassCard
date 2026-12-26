@@ -110,9 +110,14 @@ object PlaintextDatabaseMigrator {
             username = getString("username"),
             phone = getStringOrDefault("phone", ""),
             email = getStringOrDefault("email", ""),
+            website = getStringOrDefault("website", ""),
             password = getString("password"),
             category = getStringOrDefault("category", ""),
             note = getStringOrDefault("note", ""),
+            linkedAccountId = getStringOrDefault("linkedAccountId", ""),
+            customFieldsJson = getStringOrDefault("customFieldsJson", "[]"),
+            isPinned = getLongOrDefault("isPinned", 0L) != 0L,
+            passwordHistoryJson = getStringOrDefault("passwordHistoryJson", "[]"),
             createdAt = getLongOrDefault("createdAt", System.currentTimeMillis()),
             updatedAt = getLongOrDefault("updatedAt", System.currentTimeMillis())
         )

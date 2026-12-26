@@ -1,14 +1,11 @@
 package com.example.passcard.ui.screens
 
 import com.example.passcard.util.ImportParseResult
-
-fun buildImportKey(service: String, username: String): String {
-    return "${service.trim().lowercase()}|${username.trim().lowercase()}"
-}
+import java.util.Locale
 
 private fun formatImportDuration(durationMillis: Long): String {
     val seconds = durationMillis.coerceAtLeast(1) / 1000.0
-    return String.format("%.1fs", seconds)
+    return String.format(Locale.ROOT, "%.1fs", seconds)
 }
 
 fun buildParseReceipt(
@@ -46,9 +43,9 @@ fun buildParseReceipt(
             ImportReceiptFeedItem(
                 title = if (isZh) "发现重复项" else "Duplicates Found",
                 description = if (isZh) {
-                    "检测到 $duplicateCount 条与现有或本批次重复，默认不会自动覆盖。"
+                    "$duplicateCount 条记录的全部内容与保险库或本批次完全相同，默认跳过；内容不同的记录仍可导入。"
                 } else {
-                    "$duplicateCount records are duplicated with existing or current batch; they will not be overwritten by default."
+                    "$duplicateCount records have identical content in the vault or this batch and are skipped by default. Records with different content remain importable."
                 },
                 tag = if (isZh) "重复" else "duplicate",
                 tone = ImportReceiptFeedTone.WARNING
@@ -204,69 +201,19 @@ fun buildImportDoneReceipt(
     parseIssueCount: Int,
     selectedCount: Int,
     durationMillis: Long,
-    language: AppLanguage
+    language: AppLanguage,
+    skippedInPreview: Int = 0
 ): ImportReceiptUi {
     val isZh = language == AppLanguage.CHINESE
-    val unresolved = duplicateSkipped + parseIssueCount
+    if (importedCount == 0 && selectedCount > 0 && duplicateSkipped == selectedCount) {
+        return buildAlreadyPresentReceipt(duplicateSkipped, parseIssueCount, durationMillis, language)
+    }
+    val skippedCount = duplicateSkipped + skippedInPreview
     val level = when {
         importedCount == 0 -> ImportReceiptLevel.ERROR
-        unresolved > 0 -> ImportReceiptLevel.WARNING
+        parseIssueCount > 0 -> ImportReceiptLevel.WARNING
         else -> ImportReceiptLevel.SUCCESS
     }
-
-    val feed = mutableListOf<ImportReceiptFeedItem>()
-    feed.add(
-        ImportReceiptFeedItem(
-            title = if (isZh) "导入结果" else "Import Result",
-            description = if (isZh) {
-                "本次选择 $selectedCount 条，成功写入 $importedCount 条。"
-            } else {
-                "$importedCount out of $selectedCount selected records were imported."
-            },
-            tag = "$importedCount/$selectedCount",
-            tone = if (importedCount > 0) ImportReceiptFeedTone.SUCCESS else ImportReceiptFeedTone.ERROR
-        )
-    )
-    if (duplicateSkipped > 0) {
-        feed.add(
-            ImportReceiptFeedItem(
-                title = if (isZh) "重复项已跳过" else "Duplicates Skipped",
-                description = if (isZh) {
-                    "为避免覆盖，自动跳过 $duplicateSkipped 条重复记录。"
-                } else {
-                    "$duplicateSkipped duplicates were skipped to avoid overwrite."
-                },
-                tag = if (isZh) "跳过" else "skip",
-                tone = ImportReceiptFeedTone.WARNING
-            )
-        )
-    }
-    if (parseIssueCount > 0) {
-        feed.add(
-            ImportReceiptFeedItem(
-                title = if (isZh) "存在异常行" else "Invalid Rows",
-                description = if (isZh) {
-                    "$parseIssueCount 行未通过格式校验，建议修复后重新导入。"
-                } else {
-                    "$parseIssueCount rows failed validation. Please fix and retry."
-                },
-                tag = if (isZh) "异常" else "invalid",
-                tone = ImportReceiptFeedTone.ERROR
-            )
-        )
-    }
-    feed.add(
-        ImportReceiptFeedItem(
-            title = if (isZh) "安全建议" else "Security Advice",
-            description = if (isZh) {
-                "为避免明文泄露，请尽快删除源 CSV 文件。"
-            } else {
-                "Delete the source CSV file as soon as possible to reduce plaintext exposure."
-            },
-            tag = if (isZh) "重要" else "important",
-            tone = ImportReceiptFeedTone.INFO
-        )
-    )
 
     return ImportReceiptUi(
         level = level,
@@ -285,21 +232,78 @@ fun buildImportDoneReceipt(
         description = if (level == ImportReceiptLevel.ERROR) {
             if (isZh) "请检查异常项后重试。" else "Please review issues and retry."
         } else {
-            if (isZh) "你可以继续处理剩余异常或直接返回。" else "You can review remaining issues or return now."
+            if (isZh) "跳过 $skippedCount 条重复 · $parseIssueCount 条需检查"
+            else {
+                val duplicates = if (skippedCount == 1) "1 duplicate" else "$skippedCount duplicates"
+                "$duplicates skipped · $parseIssueCount to review"
+            }
         },
         primaryValue = importedCount.toString(),
         primaryLabel = if (isZh) "成功导入" else "Imported",
-        secondaryValue = unresolved.toString(),
-        secondaryLabel = if (isZh) "待处理" else "Pending",
+        secondaryValue = parseIssueCount.toString(),
+        secondaryLabel = if (isZh) "异常" else "Issues",
         durationText = formatImportDuration(durationMillis),
         primaryActionText = if (level == ImportReceiptLevel.ERROR) {
             if (isZh) "重新选择文件" else "Pick Another File"
         } else {
             if (isZh) "完成" else "Done"
         },
-        secondaryActionText = if (isZh) "查看明细" else "View Details",
+        secondaryActionText = if (parseIssueCount > 0) {
+            if (isZh) "查看异常" else "View Issues"
+        } else null,
         primaryAction = if (level == ImportReceiptLevel.ERROR) ImportReceiptActionType.PICK_FILE else ImportReceiptActionType.CLOSE_PREVIEW,
-        secondaryAction = ImportReceiptActionType.SHOW_ISSUES,
+        secondaryAction = if (parseIssueCount > 0) ImportReceiptActionType.SHOW_ISSUES else null,
+        feedItems = emptyList()
+    )
+}
+
+private fun buildAlreadyPresentReceipt(
+    existingCount: Int,
+    parseIssueCount: Int,
+    durationMillis: Long,
+    language: AppLanguage
+): ImportReceiptUi {
+    val isZh = language == AppLanguage.CHINESE
+    val feed = mutableListOf(
+        ImportReceiptFeedItem(
+            title = if (isZh) "记录已存在" else "Records already exist",
+            description = if (isZh) {
+                "所选 $existingCount 条记录与保险库已有内容完全相同，已保留原记录。"
+            } else {
+                "All $existingCount selected records match the vault exactly. Existing records were kept."
+            },
+            tag = if (isZh) "已保留" else "kept",
+            tone = ImportReceiptFeedTone.INFO
+        )
+    )
+    if (parseIssueCount > 0) {
+        feed.add(
+            ImportReceiptFeedItem(
+                title = if (isZh) "存在异常行" else "Invalid rows",
+                description = if (isZh) {
+                    "$parseIssueCount 行未通过格式校验，可返回预览查看原因。"
+                } else {
+                    "$parseIssueCount rows failed validation. Return to the preview for details."
+                },
+                tag = if (isZh) "待处理" else "pending",
+                tone = ImportReceiptFeedTone.WARNING
+            )
+        )
+    }
+    return ImportReceiptUi(
+        level = if (parseIssueCount > 0) ImportReceiptLevel.WARNING else ImportReceiptLevel.SUCCESS,
+        statusLabel = if (isZh) "已全部存在" else "Already in vault",
+        title = if (isZh) "所选记录已全部在保险库中" else "All selected records are already in the vault",
+        description = if (isZh) "无需重复导入，可以返回预览查看记录。" else "No duplicate import is needed. You can return to the preview to review the records.",
+        primaryValue = existingCount.toString(),
+        primaryLabel = if (isZh) "已存在" else "Already present",
+        secondaryValue = parseIssueCount.toString(),
+        secondaryLabel = if (isZh) "待处理" else "Pending",
+        durationText = formatImportDuration(durationMillis),
+        primaryActionText = if (isZh) "查看预览" else "View preview",
+        secondaryActionText = if (isZh) "完成" else "Done",
+        primaryAction = ImportReceiptActionType.SHOW_ISSUES,
+        secondaryAction = ImportReceiptActionType.CLOSE_PREVIEW,
         feedItems = feed
     )
 }

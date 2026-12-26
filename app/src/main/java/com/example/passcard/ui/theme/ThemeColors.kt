@@ -3,6 +3,7 @@ package com.example.passcard.ui.theme
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 
+@Immutable
 data class ThemeColors(
     val background: Color,
     val surface: Color,
@@ -23,10 +24,18 @@ data class ThemeColors(
     val errorContainer: Color,
     val warningContainer: Color,
     val successContainer: Color,
+    val blueContainer: Color,
     val primary: Color,
+    val onPrimary: Color,
+    val primaryPressed: Color,
+    val primaryLight: Color,
+    val primaryGradientStart: Color,
+    val primaryGradientEnd: Color,
     val error: Color,
     val warning: Color,
     val success: Color,
+    val blue: Color,
+    val cyan: Color,
     val isDark: Boolean
 )
 
@@ -35,7 +44,7 @@ data class ThemeColors(
  * 由 MainScreen 层通过 CompositionLocalProvider 注入，
  * 所有子组件通过 LocalThemeColors.current 读取颜色。
  */
-val LocalThemeColors = compositionLocalOf<ThemeColors> {
+val LocalThemeColors = staticCompositionLocalOf<ThemeColors> {
     buildThemeColors(isDark = false)
 }
 
@@ -65,10 +74,18 @@ fun buildThemeColors(isDark: Boolean): ThemeColors {
             errorContainer = ErrorContainerDark,
             warningContainer = WarningContainerDark,
             successContainer = SuccessContainerDark,
-            primary = Primary,
-            error = Error,
-            warning = Warning,
-            success = Success,
+            blueContainer = BlueContainerDark,
+            primary = PrimaryDarkMode,
+            onPrimary = OnPrimaryDark,
+            primaryPressed = PrimaryDarkModePressed,
+            primaryLight = PrimaryLightDark,
+            primaryGradientStart = PrimaryGradStartDark,
+            primaryGradientEnd = PrimaryGradEndDark,
+            error = ErrorDark,
+            warning = WarningDark,
+            success = SuccessDark,
+            blue = BlueDark,
+            cyan = CyanDark,
             isDark = true
         )
     } else {
@@ -92,10 +109,18 @@ fun buildThemeColors(isDark: Boolean): ThemeColors {
             errorContainer = ErrorContainer,
             warningContainer = WarningContainer,
             successContainer = SuccessContainer,
+            blueContainer = BlueContainer,
             primary = Primary,
+            onPrimary = OnPrimary,
+            primaryPressed = PrimaryDark,
+            primaryLight = PrimaryLight,
+            primaryGradientStart = PrimaryGradStart,
+            primaryGradientEnd = PrimaryGradEnd,
             error = Error,
             warning = Warning,
             success = Success,
+            blue = Blue,
+            cyan = Cyan,
             isDark = false
         )
     }

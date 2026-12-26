@@ -1,7 +1,10 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
-    id("kotlin-kapt")
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.room)
+    alias(libs.plugins.baselineprofile)
 }
 
 android {
@@ -12,8 +15,8 @@ android {
         applicationId = "com.example.passcard"
         minSdk = 28
         targetSdk = 35
-        versionCode = 81
-        versionName = "0.81"
+        versionCode = 83
+        versionName = "0.83"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -23,7 +26,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -37,11 +41,16 @@ android {
     kotlinOptions {
         jvmTarget = "11"
     }
-    buildFeatures {
-        compose = true
+    composeCompiler {
+        if (providers.gradleProperty("enableComposeCompilerReports").orNull == "true") {
+            val reportsDir = layout.buildDirectory.dir("compose_compiler")
+            reportsDestination.set(reportsDir)
+            metricsDestination.set(reportsDir)
+        }
     }
-    composeOptions {
-        kotlinCompilerExtensionVersion = "1.5.8"
+    buildFeatures {
+        buildConfig = true
+        compose = true
     }
     packaging {
         resources {
@@ -59,9 +68,8 @@ android {
     }
 }
 
-// Disable unit tests for now
-tasks.register<Delete>("testClasses") {
-    enabled = false
+room {
+    schemaDirectory("$projectDir/schemas")
 }
 
 dependencies {
@@ -78,9 +86,6 @@ dependencies {
     
     // Activity Compose
     implementation(libs.activity.compose)
-    
-    // Navigation
-    implementation(libs.navigation.compose)
 
     // Paging
     implementation(libs.paging.runtime)
@@ -88,17 +93,21 @@ dependencies {
     
     // Lifecycle
     implementation(libs.lifecycle.runtime.ktx)
+    implementation(libs.lifecycle.runtime.compose)
     implementation(libs.lifecycle.viewmodel.compose)
     
     // Coroutines
     implementation(libs.kotlinx.coroutines.android)
+
+    // Persistent, constrained automatic cloud backups.
+    implementation(libs.work.runtime.ktx)
     
     // Room Database
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
     implementation(libs.room.paging)
     implementation(libs.sqlcipher.android)
-    kapt(libs.room.compiler)
+    ksp(libs.room.compiler)
     
     // Material (for legacy views if needed)
     implementation(libs.material)
@@ -109,10 +118,16 @@ dependencies {
     // SVG icon import support
     implementation(libs.androidsvg)
 
-    // Testing - disabled for now
-    // testImplementation(libs.junit)
-    // androidTestImplementation(libs.ext.junit)
-    // androidTestImplementation(libs.espresso.core)
+    // Installs generated Baseline Profiles for sideloaded builds.
+    implementation(libs.profileinstaller)
+    baselineProfile(project(":benchmark"))
+
+    // Testing
+    testImplementation(libs.junit)
+    // Real JSON codec enables password-backup AES/GCM round trips on the JVM.
+    testImplementation(libs.org.json)
+    androidTestImplementation(libs.ext.junit)
+    androidTestImplementation(libs.espresso.core)
     
     // Debug
     debugImplementation(libs.compose.ui.tooling)
