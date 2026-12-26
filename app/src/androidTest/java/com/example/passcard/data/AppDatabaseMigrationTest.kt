@@ -93,6 +93,42 @@ class AppDatabaseMigrationTest {
         helper.close()
     }
 
+    @Test
+    fun migrationFiveToSixPreservesDataAndAddsPinAndHistory() {
+        val helper = createLegacyVersionTwoDatabase()
+        val database = helper.writableDatabase
+
+        AppDatabase.MIGRATION_2_3.migrate(database)
+        AppDatabase.MIGRATION_3_4.migrate(database)
+        AppDatabase.MIGRATION_4_5.migrate(database)
+        AppDatabase.MIGRATION_5_6.migrate(database)
+
+        val columns = database.query("PRAGMA table_info(passwords)").use { cursor ->
+            val nameIndex = cursor.getColumnIndexOrThrow("name")
+            buildSet {
+                while (cursor.moveToNext()) add(cursor.getString(nameIndex))
+            }
+        }
+        assertTrue(columns.containsAll(setOf("isPinned", "passwordHistoryJson")))
+
+        val indices = database.query("PRAGMA index_list(passwords)").use { cursor ->
+            val nameIndex = cursor.getColumnIndexOrThrow("name")
+            buildSet {
+                while (cursor.moveToNext()) add(cursor.getString(nameIndex))
+            }
+        }
+        assertTrue(indices.contains("index_passwords_isPinned_updatedAt"))
+
+        database.query("SELECT name, isPinned, passwordHistoryJson FROM passwords WHERE id = 'legacy-id'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("Legacy", cursor.getString(0))
+            assertEquals(0, cursor.getInt(1))
+            assertEquals("[]", cursor.getString(2))
+        }
+
+        helper.close()
+    }
+
     private fun createLegacyVersionTwoDatabase(): SupportSQLiteOpenHelper {
         val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)
             .name(TEST_DATABASE)

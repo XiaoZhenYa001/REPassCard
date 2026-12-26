@@ -2,10 +2,12 @@ package com.example.passcard.ui.screens
 
 import androidx.compose.runtime.Immutable
 import com.example.passcard.data.CustomField
+import com.example.passcard.data.PasswordHistoryEntry
 
 /**
  * 密码列表数据模型
  */
+@Immutable
 data class PasswordItem(
     val id: String,
     val name: String,
@@ -24,7 +26,9 @@ data class PasswordItem(
     val deletedAt: Long? = null,
     val website: String = "",
     val linkedAccountId: String = "",
-    val customFields: List<CustomField> = emptyList()
+    val customFields: List<CustomField> = emptyList(),
+    val isPinned: Boolean = false,
+    val passwordHistory: List<PasswordHistoryEntry> = emptyList()
 )
 
 @Immutable

@@ -15,6 +15,7 @@ import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Info
@@ -41,6 +42,7 @@ import com.example.passcard.ui.components.ChangingLabel
 import com.example.passcard.ui.components.DropdownOption
 import com.example.passcard.ui.components.InlineDisclosure
 import com.example.passcard.ui.components.InlineSettingPicker
+import com.example.passcard.ui.components.LocalBottomBarInset
 import com.example.passcard.ui.components.SectionTitle
 import com.example.passcard.ui.components.SettingItem
 import com.example.passcard.ui.components.SettingToggleItem
@@ -76,7 +78,10 @@ fun SettingsContent(
     onNavigateToAbout: () -> Unit,
     onNavigateToMasterPassword: () -> Unit = {},
     onNavigateToRandomPassword: () -> Unit = {},
-    scrollState: ScrollState = rememberScrollState()
+    trashedCount: Int = 0,
+    onNavigateToTrash: () -> Unit = {},
+    scrollState: ScrollState = rememberScrollState(),
+    isPageActive: Boolean = true
 ) {
     val themeColors = LocalThemeColors.current
     val isZh = currentLanguage == AppLanguage.CHINESE
@@ -90,7 +95,12 @@ fun SettingsContent(
             openPicker = null
         }
     }
-    BackHandler(enabled = openPicker != null) { openPicker = null }
+    LaunchedEffect(isPageActive) {
+        if (!isPageActive) {
+            openPicker = null
+        }
+    }
+    BackHandler(enabled = isPageActive && openPicker != null) { openPicker = null }
 
     var soundEnabled by remember { mutableStateOf(preferencesManager?.soundEnabled ?: true) }
     var clipboardClearEnabled by remember { mutableStateOf(preferencesManager?.clipboardClearEnabled ?: false) }
@@ -118,12 +128,18 @@ fun SettingsContent(
     val currentDelayLabel = clipboardDelayOptions.firstOrNull { it.first == clipboardClearDelay }?.second
         ?: (if (isZh) "${clipboardClearDelay} 秒" else "${clipboardClearDelay} sec")
 
+    val bottomBarInset = LocalBottomBarInset.current
     Column(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
             .verticalScroll(scrollState)
-            .padding(horizontal = Spacing20, vertical = Spacing20),
+            .padding(
+                start = Spacing20,
+                end = Spacing20,
+                top = Spacing20,
+                bottom = Spacing20 + bottomBarInset
+            ),
         verticalArrangement = Arrangement.spacedBy(Spacing24)
     ) {
         ChangingLabel(
@@ -338,6 +354,20 @@ fun SettingsContent(
                     label = if (isZh) "导入密码" else "Import Passwords",
                     onClick = onNavigateToImport,
                     iconColor = themeColors.blue,
+                    colors = themeColors,
+                    grouped = true
+                )
+                SettingsGroupDivider(colors = themeColors)
+                SettingItem(
+                    icon = Icons.Outlined.DeleteOutline,
+                    label = if (isZh) "回收站" else "Trash",
+                    trailingText = if (trashedCount > 0) {
+                        if (isZh) "$trashedCount 项" else "$trashedCount"
+                    } else {
+                        if (isZh) "空" else "Empty"
+                    },
+                    onClick = onNavigateToTrash,
+                    iconColor = if (trashedCount > 0) themeColors.warning else themeColors.onSurfaceVariant,
                     colors = themeColors,
                     grouped = true
                 )

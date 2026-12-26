@@ -28,8 +28,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -50,6 +52,7 @@ import com.example.passcard.ui.theme.*
 import com.example.passcard.util.PreferencesManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -64,6 +67,7 @@ fun LockScreen(
 ) {
     val themeColors = LocalThemeColors.current
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val isZh = preferencesManager.language == "CHINESE"
     val scope = rememberCoroutineScope()
 
@@ -71,10 +75,23 @@ fun LockScreen(
     var passwordVisible by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var isVerifying by remember { mutableStateOf(false) }
+    var remainingCooldownSeconds by remember { mutableIntStateOf(preferencesManager.remainingUnlockLockoutSeconds()) }
     var hasAutoPromptedBiometric by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(remainingCooldownSeconds) {
+        if (remainingCooldownSeconds > 0) {
+            delay(1_000L)
+            remainingCooldownSeconds = preferencesManager.remainingUnlockLockoutSeconds()
+        }
+    }
 
     // 自动弹出指纹
     fun attemptUnlock() {
+        val currentCooldown = preferencesManager.remainingUnlockLockoutSeconds()
+        if (currentCooldown > 0) {
+            remainingCooldownSeconds = currentCooldown
+            return
+        }
         if (password.isEmpty() || isVerifying) return
         val candidate = password
         password = ""
@@ -93,9 +110,18 @@ fun LockScreen(
                 isVerifying = false
             }
             if (isValid) {
+                preferencesManager.clearFailedUnlock()
+                remainingCooldownSeconds = 0
                 onUnlocked()
             } else {
-                errorMessage = if (isZh) "密码错误，请重试" else "Incorrect password, try again"
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                val cooldown = preferencesManager.recordFailedUnlock()
+                remainingCooldownSeconds = cooldown
+                errorMessage = if (cooldown > 0) {
+                    if (isZh) "尝试次数过多，请 ${cooldown} 秒后再试" else "Too many attempts. Try again in ${cooldown}s."
+                } else {
+                    if (isZh) "密码错误，请重试" else "Incorrect password, try again"
+                }
             }
         }
     }
@@ -103,7 +129,11 @@ fun LockScreen(
     LaunchedEffect(preferencesManager.biometricEnabled) {
         if (preferencesManager.biometricEnabled && !hasAutoPromptedBiometric) {
             hasAutoPromptedBiometric = true
-            triggerBiometric(context, preferencesManager, onUnlocked)
+            triggerBiometric(context, preferencesManager) {
+                preferencesManager.clearFailedUnlock()
+                remainingCooldownSeconds = 0
+                onUnlocked()
+            }
         }
     }
 
@@ -142,6 +172,18 @@ fun LockScreen(
             }
 
             Spacer(modifier = Modifier.height(Spacing24))
+
+            Text(
+                text = "PASSCARD",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.W700,
+                    letterSpacing = androidx.compose.ui.unit.TextUnit(2.2f, androidx.compose.ui.unit.TextUnitType.Sp)
+                ),
+                color = themeColors.primary.copy(alpha = 0.78f),
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(Spacing6))
 
             Text(
                 text = if (isZh) "欢迎回来" else "Welcome Back",
@@ -256,7 +298,14 @@ fun LockScreen(
                     .padding(top = Spacing8)
                     .semantics { liveRegion = LiveRegionMode.Polite }
             ) {
-                errorMessage?.let { message ->
+                val displayError = when {
+                    remainingCooldownSeconds > 0 -> {
+                        if (isZh) "请等待 ${remainingCooldownSeconds} 秒后再试"
+                        else "Too many attempts. Wait ${remainingCooldownSeconds}s."
+                    }
+                    else -> errorMessage
+                }
+                displayError?.let { message ->
                     Text(
                         text = message,
                         color = themeColors.error,
@@ -277,7 +326,7 @@ fun LockScreen(
                     .heightIn(min = ActionButtonHeight),
                 shape = RoundedCornerShape(Radius16),
                 colors = ButtonDefaults.buttonColors(containerColor = themeColors.primary, contentColor = themeColors.onPrimary),
-                enabled = password.isNotEmpty() && !isVerifying
+                enabled = password.isNotEmpty() && !isVerifying && remainingCooldownSeconds == 0
             ) {
                 if (isVerifying) {
                     CircularProgressIndicator(
@@ -300,7 +349,11 @@ fun LockScreen(
                 PressableScale(
                     enabled = !isVerifying,
                     onClick = {
-                        triggerBiometric(context, preferencesManager, onUnlocked)
+                        triggerBiometric(context, preferencesManager) {
+                            preferencesManager.clearFailedUnlock()
+                            remainingCooldownSeconds = 0
+                            onUnlocked()
+                        }
                     }
                 ) {
                     Column(

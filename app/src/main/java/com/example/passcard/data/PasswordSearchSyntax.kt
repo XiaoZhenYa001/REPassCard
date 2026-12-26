@@ -26,7 +26,8 @@ enum class PasswordSearchField(val column: String) {
     WEBSITE("website"),
     PASSWORD("password"),
     CATEGORY("category"),
-    NOTE("note")
+    NOTE("note"),
+    CUSTOM("custom")
 }
 
 object PasswordSearchSyntax {
@@ -58,6 +59,7 @@ object PasswordSearchSyntax {
             "密码", "password", "pwd" -> PasswordSearchField.PASSWORD
             "分类", "类别", "category", "tag" -> PasswordSearchField.CATEGORY
             "备注", "笔记", "note", "memo", "remark" -> PasswordSearchField.NOTE
+            "自定义", "自定义字段", "字段", "custom", "field" -> PasswordSearchField.CUSTOM
             else -> null
         }
     }

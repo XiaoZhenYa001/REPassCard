@@ -38,8 +38,12 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.ButtonDefaults
@@ -96,7 +100,9 @@ import com.example.passcard.data.PasswordCategories
 import com.example.passcard.data.PasswordHealthAnalyzer
 import com.example.passcard.ui.components.CardSheetGeometry
 import com.example.passcard.ui.components.CopyPasswordButton
+import com.example.passcard.ui.components.InlineDisclosure
 import com.example.passcard.ui.components.OnCredentialSurfacePaused
+import com.example.passcard.ui.components.rememberDisclosureProgress
 import com.example.passcard.ui.components.PasswordCardOrigin
 import com.example.passcard.ui.components.PasswordIcon
 import com.example.passcard.ui.components.PasswordWebsiteButton
@@ -136,7 +142,8 @@ internal fun PasswordDetailsSheet(
     onExpandToEdit: (geometry: CardSheetGeometry, sheetHeightPx: Float, scrollPx: Int) -> Unit,
     cardOrigin: PasswordCardOrigin? = null,
     allPasswords: List<PasswordItem> = emptyList(),
-    onOpenPassword: ((PasswordItem) -> Unit)? = null
+    onOpenPassword: ((PasswordItem) -> Unit)? = null,
+    onTogglePin: ((PasswordItem) -> Unit)? = null
 ) {
     val zh = currentLanguage == AppLanguage.CHINESE
     val colors = LocalThemeColors.current
@@ -288,7 +295,7 @@ internal fun PasswordDetailsSheet(
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (closing) return Offset.Zero
                 val dy = available.y
-                if (dy < 0f && dragOffsetPx > 0f && source == NestedScrollSource.Drag) {
+                if (dy < 0f && dragOffsetPx > 0f && source == NestedScrollSource.UserInput) {
                     return Offset(0f, dragBy(dy))
                 }
                 return Offset.Zero
@@ -301,7 +308,7 @@ internal fun PasswordDetailsSheet(
             ): Offset {
                 if (closing) return Offset.Zero
                 val dy = available.y
-                if (dy > 0f && source == NestedScrollSource.Drag) {
+                if (dy > 0f && source == NestedScrollSource.UserInput) {
                     return Offset(0f, dragBy(dy))
                 }
                 return Offset.Zero
@@ -474,7 +481,8 @@ internal fun PasswordDetailsSheet(
                         onDragStopped = { velocity -> settleDrag(velocity) }
                     ),
                     onEditClick = ::triggerEdit,
-                    onOpenPassword = onOpenPassword
+                    onOpenPassword = onOpenPassword,
+                    onTogglePin = onTogglePin?.let { callback -> { callback(currentPassword) } }
                 )
             }
         }
@@ -496,7 +504,8 @@ internal fun PasswordDetailsCardBody(
     handleAlpha: () -> Float = { 1f },
     controlsAlpha: () -> Float = { 1f },
     handleModifier: Modifier = Modifier,
-    onOpenPassword: ((PasswordItem) -> Unit)? = null
+    onOpenPassword: ((PasswordItem) -> Unit)? = null,
+    onTogglePin: (() -> Unit)? = null
 ) {
     val zh = currentLanguage == AppLanguage.CHINESE
     val colors = LocalThemeColors.current
@@ -510,6 +519,10 @@ internal fun PasswordDetailsCardBody(
     val linkedPlatforms = remember(password.id, allPasswords) {
         LinkedAccountGraph.linkedPlatformsFor(password.id, allPasswords)
     }
+    var historyExpanded by remember(password.id) { mutableStateOf(false) }
+    var revealedHistoryIndex by remember(password.id) { mutableStateOf<Int?>(null) }
+    val historyProgress = rememberDisclosureProgress(historyExpanded, MotionDuration.Standard)
+    OnCredentialSurfacePaused { revealedHistoryIndex = null }
     val updatedLabel = remember(password.updatedAt, zh) {
         if (password.updatedAt > 0L) {
             val formatted = SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date(password.updatedAt))
@@ -603,6 +616,24 @@ internal fun PasswordDetailsCardBody(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                    }
+                }
+                if (onTogglePin != null) {
+                    IconButton(
+                        enabled = interactive,
+                        onClick = onTogglePin,
+                        modifier = Modifier.graphicsLayer { alpha = controlsAlpha() }
+                    ) {
+                        Icon(
+                            imageVector = if (password.isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                            contentDescription = if (password.isPinned) {
+                                if (zh) "取消置顶" else "Unpin"
+                            } else {
+                                if (zh) "置顶" else "Pin"
+                            },
+                            tint = if (password.isPinned) colors.primary else colors.muted,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
                 TextButton(
@@ -886,6 +917,113 @@ internal fun PasswordDetailsCardBody(
                                     enabled = interactive && onOpenPassword != null,
                                     onClick = { onOpenPassword?.invoke(platform) }
                                 )
+                            }
+                        }
+                    }
+                }
+
+                if (password.passwordHistory.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(Radius18))
+                            .background(cardContainerColor)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = interactive) {
+                                    historyExpanded = !historyExpanded
+                                    if (!historyExpanded) revealedHistoryIndex = null
+                                }
+                                .padding(horizontal = Spacing14, vertical = Spacing12),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Spacing8)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.History,
+                                contentDescription = null,
+                                tint = colors.muted,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = if (zh) "历史密码 · ${password.passwordHistory.size} 条"
+                                else "Password history · ${password.passwordHistory.size}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                imageVector = Icons.Outlined.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = colors.muted,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .graphicsLayer { rotationZ = 180f * historyProgress.value }
+                            )
+                        }
+                        InlineDisclosure(historyExpanded, historyProgress) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                password.passwordHistory.forEachIndexed { index, entry ->
+                                    HorizontalDivider(thickness = 0.5.dp, color = colors.border)
+                                    val isRevealed = revealedHistoryIndex == index
+                                    val dateText = remember(entry.changedAt) {
+                                        SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date(entry.changedAt))
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = Spacing14, vertical = Spacing10),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(Spacing4)
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                text = if (isRevealed) entry.password else "••••••••",
+                                                style = if (isRevealed) {
+                                                    MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+                                                } else {
+                                                    MaterialTheme.typography.bodyMedium
+                                                },
+                                                color = colors.onSurface,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = dateText,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colors.muted
+                                            )
+                                        }
+                                        IconButton(
+                                            enabled = interactive && historyExpanded,
+                                            onClick = { revealedHistoryIndex = if (isRevealed) null else index }
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isRevealed) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                                contentDescription = if (isRevealed) {
+                                                    if (zh) "隐藏历史密码" else "Hide previous password"
+                                                } else {
+                                                    if (zh) "显示历史密码" else "Show previous password"
+                                                },
+                                                tint = colors.onSurfaceVariant,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        CopyPasswordButton(
+                                            text = entry.password,
+                                            themeColors = colors,
+                                            contentDescription = if (zh) "复制历史密码" else "Copy previous password",
+                                            copiedContentDescription = if (zh) "已复制历史密码" else "Previous password copied",
+                                            failureMessage = copyFailure,
+                                            enabled = interactive && historyExpanded,
+                                            buttonSize = 40.dp
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

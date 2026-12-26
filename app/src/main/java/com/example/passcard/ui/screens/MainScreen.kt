@@ -23,6 +23,8 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,10 +36,12 @@ import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -45,6 +49,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntOffset
@@ -57,11 +62,90 @@ import androidx.paging.PagingData
 import com.example.passcard.data.PasswordHealthSnapshot
 import com.example.passcard.data.PasswordSearch
 import com.example.passcard.data.PasswordSecurityStats
+import com.example.passcard.data.PasswordSortOrder
+import com.example.passcard.data.SearchMatch
+import com.example.passcard.ui.MainViewModel
 import com.example.passcard.ui.components.*
 import com.example.passcard.ui.theme.*
 import com.example.passcard.util.PreferencesManager
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+
+/** Isolates vault flow collection below MainActivity so unrelated updates don't recompose the root. */
+@Composable
+fun MainVaultScreen(
+    viewModel: MainViewModel,
+    onLockVault: (() -> Unit)?,
+    preferencesManager: PreferencesManager?,
+    currentTheme: String,
+    onThemeChanged: (() -> Unit)?,
+    languageKey: String,
+    modifier: Modifier = Modifier
+) {
+    val passwords by viewModel.passwords.collectAsStateWithLifecycle()
+    val homeMatchHints by viewModel.homeMatchHints.collectAsStateWithLifecycle()
+    val passwordCount by viewModel.passwordCount.collectAsStateWithLifecycle()
+    val trashedPasswords by viewModel.trashedPasswords.collectAsStateWithLifecycle()
+    val trashedPasswordCount by viewModel.trashedPasswordCount.collectAsStateWithLifecycle()
+    val allPasswordsFilteredCount by viewModel.allPasswordsFilteredCount.collectAsStateWithLifecycle()
+    val allPasswordsMatchHints by viewModel.allPasswordsMatchHints.collectAsStateWithLifecycle()
+    val categories by viewModel.categories.collectAsStateWithLifecycle()
+    val healthState by viewModel.healthState.collectAsStateWithLifecycle()
+    val isHomeLoading by viewModel.isHomeLoading.collectAsStateWithLifecycle()
+    val homeErrorMessage by viewModel.homeErrorMessage.collectAsStateWithLifecycle()
+
+    MainScreen(
+        modifier = modifier,
+        navigationState = viewModel.navigationState,
+        cloudOperationState = viewModel.cloudOperationState,
+        onLockVault = onLockVault,
+        preferencesManager = preferencesManager,
+        currentTheme = currentTheme,
+        onThemeChanged = onThemeChanged,
+        languageKey = languageKey,
+        passwords = passwords,
+        homeMatchHints = homeMatchHints,
+        passwordCount = passwordCount,
+        trashedPasswords = trashedPasswords,
+        trashedPasswordCount = trashedPasswordCount,
+        isHomeLoading = isHomeLoading,
+        pagedPasswords = viewModel.pagedPasswords,
+        filteredPasswordCount = allPasswordsFilteredCount,
+        allPasswordsMatchHints = allPasswordsMatchHints,
+        categories = categories,
+        securityStats = healthState.data?.stats ?: PasswordSecurityStats(),
+        healthSnapshot = healthState.data,
+        isHealthLoading = healthState.isLoading,
+        healthErrorMessage = healthState.errorMessage,
+        homeErrorMessage = homeErrorMessage,
+        onRetryData = viewModel::retryLoading,
+        loadAllPasswords = viewModel::getAllPasswordsSnapshot,
+        allPasswordsFlow = viewModel.allPasswords,
+        linkedAccountsFlow = viewModel.linkedAccountsFlow,
+        loadPasswordById = viewModel::getPasswordById,
+        findDuplicatePasswordNames = viewModel::findDuplicatePasswordNames,
+        onHomeSearchQueryChange = viewModel::setHomeSearchQuery,
+        onHomeCategoryChange = viewModel::setHomeCategory,
+        onAllPasswordsSearchQueryChange = viewModel::setAllPasswordsSearchQuery,
+        onAllPasswordsCategoryChange = viewModel::setAllPasswordsCategory,
+        onAllPasswordsSortOrderChange = viewModel::setAllPasswordsSortOrder,
+        onTogglePinPassword = { id, isPinned -> viewModel.setPasswordPinned(id, isPinned) },
+        onBatchUpdateCategory = { ids, category -> viewModel.batchUpdateCategory(ids, category) },
+        onBatchDeletePasswords = { ids -> viewModel.batchDeletePasswords(ids) },
+        onSavePassword = { item -> viewModel.addPassword(item) },
+        onImportPasswords = { items -> viewModel.importPasswords(items) },
+        onReplacePasswords = { items -> viewModel.replaceAllPasswords(items) },
+        onDeletePassword = { id -> viewModel.deletePasswordById(id) },
+        onRestorePassword = { id -> viewModel.restorePasswordById(id) },
+        onRestorePasswords = { ids -> viewModel.restorePasswordsByIds(ids) },
+        onPermanentlyDeletePassword = { id -> viewModel.permanentlyDeletePasswordById(id) },
+        onEmptyTrash = { viewModel.emptyTrash() },
+        onPurgeExpiredTrash = { viewModel.purgeExpiredTrash() }
+    )
+}
 
 @Composable
 fun MainScreen(
@@ -74,7 +158,10 @@ fun MainScreen(
     currentTheme: String = "LIGHT",
     languageKey: String = "CHINESE",
     passwords: List<PasswordItem> = emptyList(),
+    homeMatchHints: Map<String, SearchMatch> = emptyMap(),
     passwordCount: Int = passwords.size,
+    trashedPasswords: List<PasswordItem> = emptyList(),
+    trashedPasswordCount: Int = trashedPasswords.size,
     isHomeLoading: Boolean = false,
     homeErrorMessage: String? = null,
     healthSnapshot: PasswordHealthSnapshot? = null,
@@ -82,19 +169,32 @@ fun MainScreen(
     healthErrorMessage: String? = null,
     onRetryData: () -> Unit = {},
     pagedPasswords: Flow<PagingData<PasswordItem>> = flowOf(PagingData.empty()),
+    filteredPasswordCount: Int? = null,
+    allPasswordsMatchHints: Map<String, SearchMatch> = emptyMap(),
     categories: List<String> = emptyList(),
     securityStats: PasswordSecurityStats = PasswordSecurityStats(),
     loadAllPasswords: suspend () -> List<PasswordItem> = { passwords },
     allPasswordsFlow: Flow<List<PasswordItem>> = flowOf(passwords),
+    linkedAccountsFlow: Flow<List<PasswordItem>> = allPasswordsFlow,
     loadPasswordById: (suspend (String) -> PasswordItem?)? = null,
+    findDuplicatePasswordNames: (suspend (String, String) -> List<String>)? = null,
     onHomeSearchQueryChange: (PasswordSearch) -> Unit = {},
     onHomeCategoryChange: (String?) -> Unit = {},
     onAllPasswordsSearchQueryChange: (PasswordSearch) -> Unit = {},
     onAllPasswordsCategoryChange: (String?) -> Unit = {},
+    onAllPasswordsSortOrderChange: (PasswordSortOrder) -> Unit = {},
+    onTogglePinPassword: (suspend (String, Boolean) -> Unit)? = null,
+    onBatchUpdateCategory: (suspend (List<String>, String) -> Unit)? = null,
+    onBatchDeletePasswords: (suspend (List<String>) -> Unit)? = null,
     onSavePassword: (suspend (PasswordItem) -> Unit)? = null,
     onImportPasswords: (suspend (List<PasswordItem>) -> Unit)? = null,
     onReplacePasswords: (suspend (List<PasswordItem>) -> Unit)? = null,
-    onDeletePassword: (suspend (String) -> Unit)? = null
+    onDeletePassword: (suspend (String) -> Unit)? = null,
+    onRestorePassword: (suspend (String) -> Unit)? = null,
+    onRestorePasswords: (suspend (List<String>) -> Unit)? = null,
+    onPermanentlyDeletePassword: (suspend (String) -> Unit)? = null,
+    onEmptyTrash: (suspend () -> Int)? = null,
+    onPurgeExpiredTrash: (suspend () -> Unit)? = null
 ) {
     MainContainer(
         navigationState = navigationState,
@@ -105,7 +205,10 @@ fun MainScreen(
         currentTheme = currentTheme,
         languageKey = languageKey,
         passwords = passwords,
+        homeMatchHints = homeMatchHints,
         passwordCount = passwordCount,
+        trashedPasswords = trashedPasswords,
+        trashedPasswordCount = trashedPasswordCount,
         isHomeLoading = isHomeLoading,
         homeErrorMessage = homeErrorMessage,
         healthSnapshot = healthSnapshot,
@@ -113,23 +216,37 @@ fun MainScreen(
         healthErrorMessage = healthErrorMessage,
         onRetryData = onRetryData,
         pagedPasswords = pagedPasswords,
+        filteredPasswordCount = filteredPasswordCount,
+        allPasswordsMatchHints = allPasswordsMatchHints,
         categories = categories,
         securityStats = securityStats,
         loadAllPasswords = loadAllPasswords,
         allPasswordsFlow = allPasswordsFlow,
+        linkedAccountsFlow = linkedAccountsFlow,
         loadPasswordById = loadPasswordById,
+        findDuplicatePasswordNames = findDuplicatePasswordNames,
         onHomeSearchQueryChange = onHomeSearchQueryChange,
         onHomeCategoryChange = onHomeCategoryChange,
         onAllPasswordsSearchQueryChange = onAllPasswordsSearchQueryChange,
         onAllPasswordsCategoryChange = onAllPasswordsCategoryChange,
+        onAllPasswordsSortOrderChange = onAllPasswordsSortOrderChange,
+        onTogglePinPassword = onTogglePinPassword,
+        onBatchUpdateCategory = onBatchUpdateCategory,
+        onBatchDeletePasswords = onBatchDeletePasswords,
         onSavePassword = onSavePassword,
         onImportPasswords = onImportPasswords,
         onReplacePasswords = onReplacePasswords,
         onDeletePassword = onDeletePassword,
+        onRestorePassword = onRestorePassword,
+        onRestorePasswords = onRestorePasswords,
+        onPermanentlyDeletePassword = onPermanentlyDeletePassword,
+        onEmptyTrash = onEmptyTrash,
+        onPurgeExpiredTrash = onPurgeExpiredTrash,
         modifier = modifier
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MainContainer(
     modifier: Modifier = Modifier,
@@ -141,7 +258,10 @@ fun MainContainer(
     currentTheme: String = "LIGHT",
     languageKey: String = "CHINESE",
     passwords: List<PasswordItem> = emptyList(),
+    homeMatchHints: Map<String, SearchMatch> = emptyMap(),
     passwordCount: Int = passwords.size,
+    trashedPasswords: List<PasswordItem> = emptyList(),
+    trashedPasswordCount: Int = trashedPasswords.size,
     isHomeLoading: Boolean = false,
     homeErrorMessage: String? = null,
     healthSnapshot: PasswordHealthSnapshot? = null,
@@ -149,19 +269,32 @@ fun MainContainer(
     healthErrorMessage: String? = null,
     onRetryData: () -> Unit = {},
     pagedPasswords: Flow<PagingData<PasswordItem>> = flowOf(PagingData.empty()),
+    filteredPasswordCount: Int? = null,
+    allPasswordsMatchHints: Map<String, SearchMatch> = emptyMap(),
     categories: List<String> = emptyList(),
     securityStats: PasswordSecurityStats = PasswordSecurityStats(),
     loadAllPasswords: suspend () -> List<PasswordItem> = { passwords },
     allPasswordsFlow: Flow<List<PasswordItem>> = flowOf(passwords),
+    linkedAccountsFlow: Flow<List<PasswordItem>> = allPasswordsFlow,
     loadPasswordById: (suspend (String) -> PasswordItem?)? = null,
+    findDuplicatePasswordNames: (suspend (String, String) -> List<String>)? = null,
     onHomeSearchQueryChange: (PasswordSearch) -> Unit = {},
     onHomeCategoryChange: (String?) -> Unit = {},
     onAllPasswordsSearchQueryChange: (PasswordSearch) -> Unit = {},
     onAllPasswordsCategoryChange: (String?) -> Unit = {},
+    onAllPasswordsSortOrderChange: (PasswordSortOrder) -> Unit = {},
+    onTogglePinPassword: (suspend (String, Boolean) -> Unit)? = null,
+    onBatchUpdateCategory: (suspend (List<String>, String) -> Unit)? = null,
+    onBatchDeletePasswords: (suspend (List<String>) -> Unit)? = null,
     onSavePassword: (suspend (PasswordItem) -> Unit)? = null,
     onImportPasswords: (suspend (List<PasswordItem>) -> Unit)? = null,
     onReplacePasswords: (suspend (List<PasswordItem>) -> Unit)? = null,
-    onDeletePassword: (suspend (String) -> Unit)? = null
+    onDeletePassword: (suspend (String) -> Unit)? = null,
+    onRestorePassword: (suspend (String) -> Unit)? = null,
+    onRestorePasswords: (suspend (List<String>) -> Unit)? = null,
+    onPermanentlyDeletePassword: (suspend (String) -> Unit)? = null,
+    onEmptyTrash: (suspend () -> Int)? = null,
+    onPurgeExpiredTrash: (suspend () -> Unit)? = null
 ) {
     val context = LocalContext.current
     val appearanceTransition = LocalAppearanceTransitionController.current
@@ -178,6 +311,7 @@ fun MainContainer(
 
     val themeColors = LocalThemeColors.current
     val snackbarHost = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
     val homeScrollState = rememberLazyListState()
     val securityScrollState = rememberScrollState()
     val cloudScrollState = rememberLazyListState()
@@ -187,6 +321,7 @@ fun MainContainer(
     val stateHolder = navigationState ?: remember { MainNavigationState() }
     var allPasswordsSearchQuery by stateHolder.allPasswordsSearchQuery
     var allPasswordsCategory by stateHolder.allPasswordsCategory
+    var allPasswordsSortOrder by stateHolder.allPasswordsSortOrder
     
     var uiState by stateHolder.uiState
     var sheetExpansionHandoff by remember { mutableStateOf<SheetExpansionHandoff?>(null) }
@@ -308,19 +443,31 @@ fun MainContainer(
         uiState = uiState.copy(route = MainRoute.AllPasswords)
     }
 
-    fun selectTab(tab: TabItem) {
-        if (tab == uiState.selectedTab) return
-        appearanceTransition?.clear()
-        val updateTab = {
-            uiState = uiState.copy(selectedTab = tab)
+    fun showMovedToTrashSnackbar(ids: List<String>) {
+        if (ids.isEmpty()) return
+        val restoreAction: (suspend (List<String>) -> Unit)? = onRestorePasswords ?: onRestorePassword?.let { single ->
+            { list -> list.forEach { single(it) } }
         }
-        if (touchInput) {
-            val logicalDirection = if (tab.ordinal > uiState.selectedTab.ordinal) 1 else -1
-            val direction = if (layoutDirection == LayoutDirection.Rtl) -logicalDirection else logicalDirection
-            tabTransition.requestNavigation(direction, updateTab)
-        } else {
-            tabTransition.clear()
-            updateTab()
+        coroutineScope.launch {
+            snackbarHost.currentSnackbarData?.dismiss()
+            val isZh = displayedLanguage == AppLanguage.CHINESE
+            val message = if (isZh) {
+                if (ids.size == 1) "已移入回收站（保留 30 天）" else "已将 ${ids.size} 项移入回收站（保留 30 天）"
+            } else {
+                if (ids.size == 1) "Moved to Trash (kept for 30 days)" else "Moved ${ids.size} items to Trash (kept for 30 days)"
+            }
+            val result = snackbarHost.showSnackbar(
+                message = message,
+                actionLabel = if (restoreAction != null) {
+                    if (isZh) "撤销" else "Undo"
+                } else {
+                    null
+                },
+                duration = SnackbarDuration.Long
+            )
+            if (result == SnackbarResult.ActionPerformed && restoreAction != null) {
+                runCatching { restoreAction(ids) }
+            }
         }
     }
 
@@ -337,21 +484,22 @@ fun MainContainer(
     ) routeContent@{ route ->
         when (route) {
             is MainRoute.EditPassword -> {
-                val allVaultPasswords by allPasswordsFlow.collectAsStateWithLifecycle(initialValue = passwords)
+                val allVaultPasswords by linkedAccountsFlow.collectAsStateWithLifecycle(initialValue = passwords)
                 val cachedPassword = route.initialPassword
                     ?: route.passwordId?.let { id ->
                         allVaultPasswords.find { it.id == id } ?: passwords.find { it.id == id }
                     }
-                val resolvedState by produceState(
-                    initialValue = (cachedPassword != null || route.passwordId == null || loadPasswordById == null) to cachedPassword,
-                    key1 = route.passwordId,
-                    key2 = cachedPassword
-                ) {
+                var resolvedState by remember(route.passwordId, cachedPassword) {
+                    mutableStateOf(
+                        (cachedPassword != null || route.passwordId == null || loadPasswordById == null) to cachedPassword
+                    )
+                }
+                LaunchedEffect(route.passwordId, cachedPassword) {
                     if (cachedPassword != null || route.passwordId == null || loadPasswordById == null) {
-                        value = true to cachedPassword
+                        resolvedState = true to cachedPassword
                     } else {
                         val fetched = runCatching { loadPasswordById(route.passwordId) }.getOrNull()
-                        value = true to fetched
+                        resolvedState = true to fetched
                     }
                 }
                 val activeHandoff = sheetExpansionHandoff?.takeIf {
@@ -417,6 +565,7 @@ fun MainContainer(
                                 availableCategories = categories,
                                 loadAllPasswords = loadAllPasswords,
                                 allPasswords = allVaultPasswords,
+                                findDuplicatePasswordNames = findDuplicatePasswordNames,
                                 onOpenLinkedRecord = { target ->
                                     uiState = uiState.copy(route = navigateToLinkedEditRoute(route, target))
                                 },
@@ -425,7 +574,10 @@ fun MainContainer(
                                     onSavePassword?.invoke(updatedPassword)
                                 },
                                 onDelete = {
-                                    route.passwordId?.let { onDeletePassword?.invoke(it) }
+                                    route.passwordId?.let { deletedId ->
+                                        onDeletePassword?.invoke(deletedId)
+                                        showMovedToTrashSnackbar(listOf(deletedId))
+                                    }
                                 },
                                 modifier = if (activeHandoff != null) {
                                     Modifier.graphicsLayer {
@@ -507,13 +659,18 @@ fun MainContainer(
             }
 
             MainRoute.AllPasswords -> {
-                BackHandler { uiState = uiState.copy(route = MainRoute.Tabs) }
-                Box(modifier = Modifier.fillMaxSize()) {
+                PredictiveBackRoute(onBack = { uiState = uiState.copy(route = MainRoute.Tabs) }) {
                     AllPasswordsScreen(
                         currentLanguage = displayedLanguage,
                         onBack = { uiState = uiState.copy(route = MainRoute.Tabs) },
                         pagedPasswords = pagedPasswords,
                         passwordCount = passwordCount,
+                        filteredCount = filteredPasswordCount,
+                        sortOrder = allPasswordsSortOrder,
+                        onSortOrderChange = { order ->
+                            allPasswordsSortOrder = order
+                            onAllPasswordsSortOrderChange(order)
+                        },
                         categories = categories,
                         selectedCategory = allPasswordsCategory,
                         onCategorySelected = { category ->
@@ -521,11 +678,22 @@ fun MainContainer(
                             onAllPasswordsCategoryChange(category)
                         },
                         onAddPassword = { uiState = uiState.copy(route = MainRoute.EditPassword(null, returnRoute = MainRoute.AllPasswords)) },
+                        onBatchUpdateCategory = onBatchUpdateCategory,
+                        onBatchDeletePasswords = onBatchDeletePasswords?.let { batchDelete ->
+                            { ids ->
+                                batchDelete(ids)
+                                showMovedToTrashSnackbar(ids)
+                            }
+                        },
+                        onBatchExportPasswords = { ids ->
+                            uiState = uiState.copy(showExportFormatPicker = true, exportTargetIds = ids)
+                        },
                         searchQuery = allPasswordsSearchQuery,
                         onSearchQueryChange = { query ->
                             allPasswordsSearchQuery = query
                             onAllPasswordsSearchQueryChange(query)
                         },
+                        searchMatchHints = allPasswordsMatchHints,
                         listState = allPasswordsListState,
                         onPasswordClick = { item -> uiState = uiState.copy(passwordDetails = item) }
                     )
@@ -533,8 +701,7 @@ fun MainContainer(
             }
 
             MainRoute.Help -> {
-                BackHandler { uiState = uiState.copy(route = MainRoute.Tabs) }
-                Box(modifier = Modifier.fillMaxSize()) {
+                PredictiveBackRoute(onBack = { uiState = uiState.copy(route = MainRoute.Tabs) }) {
                     HelpContent(
                         currentLanguage = displayedLanguage,
                         onBack = { uiState = uiState.copy(route = MainRoute.Tabs) },
@@ -546,8 +713,7 @@ fun MainContainer(
             }
 
             MainRoute.SearchHelp -> {
-                BackHandler { uiState = uiState.copy(route = MainRoute.Help) }
-                Box(modifier = Modifier.fillMaxSize()) {
+                PredictiveBackRoute(onBack = { uiState = uiState.copy(route = MainRoute.Help) }) {
                     SearchHelpContent(
                         currentLanguage = displayedLanguage,
                         onBack = { uiState = uiState.copy(route = MainRoute.Help) }
@@ -556,8 +722,7 @@ fun MainContainer(
             }
 
             MainRoute.CloudBackupHelp -> {
-                BackHandler { uiState = uiState.copy(route = MainRoute.Help) }
-                Box(modifier = Modifier.fillMaxSize()) {
+                PredictiveBackRoute(onBack = { uiState = uiState.copy(route = MainRoute.Help) }) {
                     CloudBackupHelpContent(
                         currentLanguage = displayedLanguage,
                         onBack = { uiState = uiState.copy(route = MainRoute.Help) }
@@ -566,24 +731,21 @@ fun MainContainer(
             }
 
             MainRoute.Privacy -> {
-                BackHandler { uiState = uiState.copy(route = MainRoute.Tabs) }
-                Box(modifier = Modifier.fillMaxSize()) {
+                PredictiveBackRoute(onBack = { uiState = uiState.copy(route = MainRoute.Tabs) }) {
                     PrivacyContent(currentLanguage = displayedLanguage, onBack = { uiState = uiState.copy(route = MainRoute.Tabs) })
                 }
             }
 
             MainRoute.About -> {
-                BackHandler { uiState = uiState.copy(route = MainRoute.Tabs) }
-                Box(modifier = Modifier.fillMaxSize()) {
+                PredictiveBackRoute(onBack = { uiState = uiState.copy(route = MainRoute.Tabs) }) {
                     AboutContent(currentLanguage = displayedLanguage, onBack = { uiState = uiState.copy(route = MainRoute.Tabs) })
                 }
             }
 
             MainRoute.MasterPasswordSetup -> {
-                BackHandler { uiState = uiState.copy(route = MainRoute.Tabs) }
-                Box(modifier = Modifier.fillMaxSize()) {
+                PredictiveBackRoute(onBack = { uiState = uiState.copy(route = MainRoute.Tabs) }) {
                     SetupMasterPasswordScreen(
-                        preferencesManager = preferencesManager ?: return@routeContent,
+                        preferencesManager = preferencesManager ?: return@PredictiveBackRoute,
                         currentLanguage = displayedLanguage,
                         onBack = {
                             uiState = uiState.copy(route = MainRoute.Tabs)
@@ -600,8 +762,7 @@ fun MainContainer(
             }
 
             MainRoute.RandomPasswordSettings -> {
-                BackHandler { uiState = uiState.copy(route = MainRoute.Tabs) }
-                Box(modifier = Modifier.fillMaxSize()) {
+                PredictiveBackRoute(onBack = { uiState = uiState.copy(route = MainRoute.Tabs) }) {
                     RandomPasswordSettingsScreen(
                         preferencesManager = preferencesManager,
                         currentLanguage = displayedLanguage,
@@ -610,48 +771,121 @@ fun MainContainer(
                 }
             }
 
+            MainRoute.Trash -> {
+                PredictiveBackRoute(onBack = { uiState = uiState.copy(route = MainRoute.Tabs) }) {
+                    TrashScreen(
+                        items = trashedPasswords,
+                        currentLanguage = displayedLanguage,
+                        onBack = { uiState = uiState.copy(route = MainRoute.Tabs) },
+                        onRestore = { id -> onRestorePassword?.invoke(id) },
+                        onPermanentDelete = { id -> onPermanentlyDeletePassword?.invoke(id) },
+                        onEmptyTrash = { onEmptyTrash?.invoke() ?: 0 },
+                        onPurgeExpired = { onPurgeExpiredTrash?.invoke() }
+                    )
+                }
+            }
+
             MainRoute.WeakPasswords -> {
-                WeakPasswordsScreen(
-                    currentLanguage = displayedLanguage,
-                    items = healthSnapshot?.weakPasswords.orEmpty(),
-                    isLoading = isHealthLoading,
-                    errorMessage = healthErrorMessage,
-                    onRetry = onRetryData,
-                    assessments = healthSnapshot?.assessmentsById.orEmpty(),
-                    onBack = { uiState = uiState.copy(route = MainRoute.Tabs) },
-                    onPasswordClick = { item ->
-                        uiState = uiState.copy(
-                            route = MainRoute.EditPassword(
-                                passwordId = item.id,
-                                initialPassword = item,
-                                returnRoute = MainRoute.WeakPasswords
+                PredictiveBackRoute(onBack = { uiState = uiState.copy(route = MainRoute.Tabs) }) {
+                    WeakPasswordsScreen(
+                        currentLanguage = displayedLanguage,
+                        items = healthSnapshot?.weakPasswords.orEmpty(),
+                        isLoading = isHealthLoading,
+                        errorMessage = healthErrorMessage,
+                        onRetry = onRetryData,
+                        assessments = healthSnapshot?.assessmentsById.orEmpty(),
+                        onBack = { uiState = uiState.copy(route = MainRoute.Tabs) },
+                        onPasswordClick = { item ->
+                            uiState = uiState.copy(
+                                route = MainRoute.EditPassword(
+                                    passwordId = item.id,
+                                    initialPassword = item,
+                                    returnRoute = MainRoute.WeakPasswords
+                                )
                             )
-                        )
-                    }
-                )
+                        }
+                    )
+                }
             }
 
             MainRoute.ReusedPasswords -> {
-                ReusedPasswordsScreen(
-                    currentLanguage = displayedLanguage,
-                    groups = healthSnapshot?.reusedPasswordGroups.orEmpty(),
-                    isLoading = isHealthLoading,
-                    errorMessage = healthErrorMessage,
-                    onRetry = onRetryData,
-                    onBack = { uiState = uiState.copy(route = MainRoute.Tabs) },
-                    onPasswordClick = { item ->
-                        uiState = uiState.copy(
-                            route = MainRoute.EditPassword(
-                                passwordId = item.id,
-                                initialPassword = item,
-                                returnRoute = MainRoute.ReusedPasswords
+                PredictiveBackRoute(onBack = { uiState = uiState.copy(route = MainRoute.Tabs) }) {
+                    ReusedPasswordsScreen(
+                        currentLanguage = displayedLanguage,
+                        groups = healthSnapshot?.reusedPasswordGroups.orEmpty(),
+                        isLoading = isHealthLoading,
+                        errorMessage = healthErrorMessage,
+                        onRetry = onRetryData,
+                        onBack = { uiState = uiState.copy(route = MainRoute.Tabs) },
+                        onPasswordClick = { item ->
+                            uiState = uiState.copy(
+                                route = MainRoute.EditPassword(
+                                    passwordId = item.id,
+                                    initialPassword = item,
+                                    returnRoute = MainRoute.ReusedPasswords
+                                )
                             )
-                        )
-                    }
-                )
+                        }
+                    )
+                }
             }
 
             MainRoute.Tabs -> {
+                val tabs = TabItem.entries
+                val pagerState = rememberPagerState(
+                    initialPage = uiState.selectedTab.ordinal,
+                    pageCount = { tabs.size }
+                )
+                val focusManager = LocalFocusManager.current
+                val imeVisible = WindowInsets.isImeVisible
+                var tabScrollJob by remember { mutableStateOf<Job?>(null) }
+
+                fun navigateToTab(tab: TabItem) {
+                    focusManager.clearFocus()
+                    appearanceTransition?.clear()
+                    tabTransition.clear()
+                    if (uiState.selectedTab != tab) {
+                        uiState = uiState.copy(selectedTab = tab)
+                    }
+                    val target = tab.ordinal
+                    if (pagerState.currentPage == target && pagerState.currentPageOffsetFraction == 0f) {
+                        return
+                    }
+                    tabScrollJob?.cancel()
+                    tabScrollJob = coroutineScope.launch {
+                        if (touchInput) {
+                            val distance = abs(target - pagerState.currentPage).coerceAtLeast(1)
+                            val duration = MotionDuration.Navigation + (distance - 1) * 30
+                            pagerState.animateScrollToPage(
+                                page = target,
+                                animationSpec = tween(durationMillis = duration, easing = MotionEasing.Drawer)
+                            )
+                        } else {
+                            pagerState.scrollToPage(target)
+                        }
+                    }
+                }
+
+                LaunchedEffect(pagerState) {
+                    snapshotFlow { pagerState.isScrollInProgress to pagerState.settledPage }
+                        .collect { (scrolling, settled) ->
+                            if (scrolling) {
+                                focusManager.clearFocus()
+                                appearanceTransition?.clear()
+                                tabTransition.clear()
+                            } else if (tabScrollJob?.isActive != true) {
+                                val settledTab = tabs[settled]
+                                if (uiState.selectedTab != settledTab) {
+                                    uiState = uiState.copy(selectedTab = settledTab)
+                                }
+                            }
+                        }
+                }
+
+                val pagerScrollEnabled = !imeVisible &&
+                    uiState.passwordDetails == null &&
+                    !uiState.showExportFormatPicker
+
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
                     containerColor = themeColors.background,
@@ -659,162 +893,179 @@ fun MainContainer(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .background(
+                                    Brush.verticalGradient(
+                                        0f to themeColors.background.copy(alpha = 0f),
+                                        0.5f to themeColors.background.copy(alpha = if (themeColors.isDark) 0.72f else 0.78f),
+                                        1f to themeColors.background.copy(alpha = 0.94f)
+                                    )
+                                )
                                 .navigationBarsPadding()
-                                .padding(bottom = 12.dp),
+                                .padding(top = 12.dp, bottom = 12.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             TabBar(
-                                selectedTab = uiState.selectedTab,
+                                selectedTab = tabs[pagerState.currentPage],
                                 isChinese = displayedLanguage == AppLanguage.CHINESE,
-                                onTabSelected = ::selectTab,
-                                onAddClick = { uiState = uiState.copy(route = MainRoute.EditPassword(null)) }
+                                onTabSelected = ::navigateToTab,
+                                onAddClick = { uiState = uiState.copy(route = MainRoute.EditPassword(null)) },
+                                pagePosition = { pagerState.currentPage + pagerState.currentPageOffsetFraction }
                             )
                         }
                     }
                 ) { innerPadding ->
-                    AppearanceTransitionHost(
-                        controller = tabTransition,
-                        provideController = false,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding)
-                            .consumeWindowInsets(innerPadding)
-                            .background(themeColors.background)
-                    ) {
-                            when (uiState.selectedTab) {
-                            TabItem.HOME -> HomeContent(
-                                passwords = homePasswordSnapshot,
-                                selectedCategory = uiState.selectedCategory,
-                                searchQuery = uiState.searchQuery,
-                                currentLanguage = displayedLanguage,
-                                welcomeText = welcomeText,
-                                searchPlaceholder = searchPlaceholder,
-                                passwordCount = passwordCount,
-                                securityStats = securityStats,
-                                availableCategories = categories,
-                                recentText = recentText,
-                                viewAllText = viewAllText,
-                                onCategorySelected = {
-                                    uiState = uiState.copy(selectedCategory = it)
-                                    onHomeCategoryChange(it)
-                                },
-                                onSearchQueryChange = {
-                                    uiState = uiState.copy(searchQuery = it)
-                                    onHomeSearchQueryChange(it)
-                                },
-                                onNavigateToAllPasswords = { openAllPasswords(uiState.searchQuery, uiState.selectedCategory) },
-                                onOpenAllPasswords = { openAllPasswords() },
-                                onNavigateToSecurity = { selectTab(TabItem.SECURITY) },
-                                onPasswordClick = { id ->
-                                    passwords.find { it.id == id }?.let { item ->
-                                        uiState = uiState.copy(passwordDetails = item)
-                                    }
-                                },
-                                onAddPassword = { uiState = uiState.copy(route = MainRoute.EditPassword(null)) },
-                                onAddPasswordWithName = { name ->
-                                    uiState = uiState.copy(route = MainRoute.EditPassword(passwordId = null, prefilledName = name))
-                                },
-                                onImportPasswords = fileActions.launchImportPicker,
-                                onLockVault = onLockVault.takeIf { preferencesManager?.hasMasterPassword == true },
-                                isLoading = isHomeLoading,
-                                errorMessage = homeErrorMessage,
-                                onRetry = onRetryData,
-                                isHealthLoading = isHealthLoading,
-                                healthErrorMessage = healthErrorMessage,
-                                scrollState = homeScrollState
-                            )
+                    val bottomBarInset = innerPadding.calculateBottomPadding()
+                    val tabStateHolder = rememberSaveableStateHolder()
+                    CompositionLocalProvider(LocalBottomBarInset provides bottomBarInset) {
+                        HorizontalPager(
+                            state = pagerState,
+                            key = { tabs[it].name },
+                            beyondViewportPageCount = 1,
+                            userScrollEnabled = pagerScrollEnabled,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(themeColors.background)
+                        ) { page ->
+                            val activeTab = tabs[page]
+                            tabStateHolder.SaveableStateProvider(key = activeTab.name) {
+                                when (activeTab) {
+                                    TabItem.HOME -> HomeContent(
+                                        passwords = homePasswordSnapshot,
+                                        selectedCategory = uiState.selectedCategory,
+                                        searchQuery = uiState.searchQuery,
+                                        currentLanguage = displayedLanguage,
+                                        welcomeText = welcomeText,
+                                        searchPlaceholder = searchPlaceholder,
+                                        passwordCount = passwordCount,
+                                        securityStats = securityStats,
+                                        availableCategories = categories,
+                                        recentText = recentText,
+                                        viewAllText = viewAllText,
+                                        onCategorySelected = {
+                                            uiState = uiState.copy(selectedCategory = it)
+                                            onHomeCategoryChange(it)
+                                        },
+                                        onSearchQueryChange = {
+                                            uiState = uiState.copy(searchQuery = it)
+                                            onHomeSearchQueryChange(it)
+                                        },
+                                        onNavigateToAllPasswords = { openAllPasswords(uiState.searchQuery, uiState.selectedCategory) },
+                                        onOpenAllPasswords = { openAllPasswords() },
+                                        onNavigateToSecurity = { navigateToTab(TabItem.SECURITY) },
+                                        onPasswordClick = { id ->
+                                            passwords.find { it.id == id }?.let { item ->
+                                                uiState = uiState.copy(passwordDetails = item)
+                                            }
+                                        },
+                                        onAddPassword = { uiState = uiState.copy(route = MainRoute.EditPassword(null)) },
+                                        onAddPasswordWithName = { name ->
+                                            uiState = uiState.copy(route = MainRoute.EditPassword(passwordId = null, prefilledName = name))
+                                        },
+                                        onImportPasswords = fileActions.launchImportPicker,
+                                        onLockVault = onLockVault.takeIf { preferencesManager?.hasMasterPassword == true },
+                                        isLoading = isHomeLoading,
+                                        errorMessage = homeErrorMessage,
+                                        onRetry = onRetryData,
+                                        isHealthLoading = isHealthLoading,
+                                        healthErrorMessage = healthErrorMessage,
+                                        searchMatchHints = homeMatchHints,
+                                        scrollState = homeScrollState
+                                    )
 
-                            TabItem.SECURITY -> SecurityContent(
-                                currentLanguage = displayedLanguage,
-                                stats = securityStats,
-                                isLoading = isHealthLoading,
-                                errorMessage = healthErrorMessage,
-                                onRetry = onRetryData,
-                                onOpenAllPasswords = { openAllPasswords() },
-                                onOpenWeakPasswords = { uiState = uiState.copy(route = MainRoute.WeakPasswords) },
-                                onOpenReusedPasswords = { uiState = uiState.copy(route = MainRoute.ReusedPasswords) },
-                                scrollState = securityScrollState
-                            )
+                                    TabItem.SECURITY -> SecurityContent(
+                                        currentLanguage = displayedLanguage,
+                                        stats = securityStats,
+                                        isLoading = isHealthLoading,
+                                        errorMessage = healthErrorMessage,
+                                        onRetry = onRetryData,
+                                        onOpenAllPasswords = { openAllPasswords() },
+                                        onOpenWeakPasswords = { uiState = uiState.copy(route = MainRoute.WeakPasswords) },
+                                        onOpenReusedPasswords = { uiState = uiState.copy(route = MainRoute.ReusedPasswords) },
+                                        scrollState = securityScrollState
+                                    )
 
-                            TabItem.SETTINGS -> SettingsContent(
-                                currentLanguage = displayedLanguage,
-                                preferencesManager = preferencesManager,
-                                biometricEnabled = biometricEnabled,
-                                onBiometricEnabledChange = { enabled ->
-                                    val unavailableMessage = if (enabled) {
-                                        biometricUnavailableMessage(context, displayedLanguage)
-                                    } else {
-                                        null
-                                    }
-                                    if (unavailableMessage == null) {
-                                        biometricEnabled = enabled
-                                        preferencesManager?.biometricEnabled = enabled
-                                    } else {
-                                        Toast.makeText(context, unavailableMessage, Toast.LENGTH_LONG).show()
-                                    }
-                                },
-                                onNavigateToImport = {
-                                    fileActions.launchImportPicker()
-                                },
-                                onNavigateToExport = {
-                                    uiState = uiState.copy(showExportFormatPicker = true)
-                                },
-                                currentTheme = currentTheme,
-                                currentThemeLabel = currentThemeLabel,
-                                themeOptions = themeOptions,
-                                onThemeSelected = { option, origin ->
-                                    if (option.value != currentTheme) {
-                                        val applyTheme = {
-                                            preferencesManager?.theme = option.value
-                                            onThemeChanged?.invoke()
-                                            Unit
-                                        }
-                                        val nextDark = when (option.value) {
-                                            "DARK" -> true
-                                            "SYSTEM" -> context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-                                            else -> false
-                                        }
-                                        tabTransition.clear()
-                                        if (appearanceTransition != null && nextDark != themeColors.isDark && touchInput) {
-                                            appearanceTransition.requestTheme(origin, applyTheme)
-                                        } else {
-                                            appearanceTransition?.clear()
-                                            applyTheme()
-                                        }
-                                    }
-                                },
-                                languageOptions = languageOptions,
-                                onLanguageSelected = { option ->
-                                    if (option.value != languageKey) {
-                                        tabTransition.clear()
-                                        appearanceTransition?.clear()
-                                        preferencesManager?.language = option.value
-                                        onThemeChanged?.invoke()
-                                    }
-                                },
-                                onNavigateToHelp = { uiState = uiState.copy(route = MainRoute.Help) },
-                                onNavigateToPrivacy = { uiState = uiState.copy(route = MainRoute.Privacy) },
-                                onNavigateToAbout = { uiState = uiState.copy(route = MainRoute.About) },
-                                onNavigateToMasterPassword = { uiState = uiState.copy(route = MainRoute.MasterPasswordSetup) },
-                                onNavigateToRandomPassword = { uiState = uiState.copy(route = MainRoute.RandomPasswordSettings) },
-                                scrollState = settingsScrollState
-                            )
+                                    TabItem.SETTINGS -> SettingsContent(
+                                        currentLanguage = displayedLanguage,
+                                        preferencesManager = preferencesManager,
+                                        biometricEnabled = biometricEnabled,
+                                        onBiometricEnabledChange = { enabled ->
+                                            val unavailableMessage = if (enabled) {
+                                                biometricUnavailableMessage(context, displayedLanguage)
+                                            } else {
+                                                null
+                                            }
+                                            if (unavailableMessage == null) {
+                                                biometricEnabled = enabled
+                                                preferencesManager?.biometricEnabled = enabled
+                                            } else {
+                                                Toast.makeText(context, unavailableMessage, Toast.LENGTH_LONG).show()
+                                            }
+                                        },
+                                        onNavigateToImport = {
+                                            fileActions.launchImportPicker()
+                                        },
+                                        onNavigateToExport = {
+                                            uiState = uiState.copy(showExportFormatPicker = true, exportTargetIds = null)
+                                        },
+                                        currentTheme = currentTheme,
+                                        currentThemeLabel = currentThemeLabel,
+                                        themeOptions = themeOptions,
+                                        onThemeSelected = { option, origin ->
+                                            if (option.value != currentTheme) {
+                                                val applyTheme = {
+                                                    preferencesManager?.theme = option.value
+                                                    onThemeChanged?.invoke()
+                                                    Unit
+                                                }
+                                                val nextDark = when (option.value) {
+                                                    "DARK" -> true
+                                                    "SYSTEM" -> context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+                                                    else -> false
+                                                }
+                                                tabTransition.clear()
+                                                if (appearanceTransition != null && nextDark != themeColors.isDark && touchInput) {
+                                                    appearanceTransition.requestTheme(origin, applyTheme)
+                                                } else {
+                                                    appearanceTransition?.clear()
+                                                    applyTheme()
+                                                }
+                                            }
+                                        },
+                                        languageOptions = languageOptions,
+                                        onLanguageSelected = { option ->
+                                            if (option.value != languageKey) {
+                                                tabTransition.clear()
+                                                appearanceTransition?.clear()
+                                                preferencesManager?.language = option.value
+                                                onThemeChanged?.invoke()
+                                            }
+                                        },
+                                        onNavigateToHelp = { uiState = uiState.copy(route = MainRoute.Help) },
+                                        onNavigateToPrivacy = { uiState = uiState.copy(route = MainRoute.Privacy) },
+                                        onNavigateToAbout = { uiState = uiState.copy(route = MainRoute.About) },
+                                        onNavigateToMasterPassword = { uiState = uiState.copy(route = MainRoute.MasterPasswordSetup) },
+                                        onNavigateToRandomPassword = { uiState = uiState.copy(route = MainRoute.RandomPasswordSettings) },
+                                        trashedCount = trashedPasswordCount,
+                                        onNavigateToTrash = { uiState = uiState.copy(route = MainRoute.Trash) },
+                                        scrollState = settingsScrollState,
+                                        isPageActive = pagerState.currentPage == TabItem.SETTINGS.ordinal
+                                    )
 
-                            TabItem.CLOUD -> CloudSyncContent(
-                                currentLanguage = displayedLanguage,
-                                themeColors = themeColors,
-                                preferencesManager = preferencesManager,
-                                operationState = cloudOperationState,
-                                localItemCount = passwordCount,
-                                loadAllPasswords = loadAllPasswords,
-                                replaceVaultPasswords = { restored ->
-                                    onReplacePasswords?.invoke(restored)
-                                },
-                                scrollState = cloudScrollState
-                            )
+                                    TabItem.CLOUD -> CloudSyncContent(
+                                        currentLanguage = displayedLanguage,
+                                        themeColors = themeColors,
+                                        preferencesManager = preferencesManager,
+                                        operationState = cloudOperationState,
+                                        localItemCount = passwordCount,
+                                        loadAllPasswords = loadAllPasswords,
+                                        replaceVaultPasswords = { restored ->
+                                            onReplacePasswords?.invoke(restored)
+                                        },
+                                        scrollState = cloudScrollState
+                                    )
+                                }
+                            }
                         }
-
-
                     }
                 }
             }
@@ -824,15 +1075,36 @@ fun MainContainer(
         uiState.passwordDetails?.let { item ->
             val originalId = remember { item.id }
             val allVaultPasswords by allPasswordsFlow.collectAsStateWithLifecycle(initialValue = passwords)
+            val linkCandidates by linkedAccountsFlow.collectAsStateWithLifecycle(initialValue = passwords)
             val resolvedItem = allVaultPasswords.firstOrNull { it.id == item.id } ?: item
             PasswordDetailsSheet(
                 password = resolvedItem,
                 cardOrigin = cardOrigin.takeIf { item.id == originalId },
                 currentLanguage = displayedLanguage,
-                allPasswords = allVaultPasswords,
+                allPasswords = linkCandidates,
                 onDismiss = { uiState = uiState.copy(passwordDetails = null) },
                 onOpenPassword = { target ->
                     uiState = uiState.copy(passwordDetails = target)
+                },
+                onTogglePin = onTogglePinPassword?.let { togglePin ->
+                    { target ->
+                        val nextPinned = !target.isPinned
+                        coroutineScope.launch {
+                            runCatching { togglePin(target.id, nextPinned) }
+                                .onSuccess {
+                                    uiState = uiState.copy(
+                                        passwordDetails = uiState.passwordDetails?.takeIf { it.id == target.id }?.copy(isPinned = nextPinned)
+                                    )
+                                }
+                                .onFailure {
+                                    Toast.makeText(
+                                        context,
+                                        if (displayedLanguage == AppLanguage.CHINESE) "置顶操作失败，请重试" else "Could not update pin state",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                        }
+                    }
                 },
                 onExpandToEdit = { geometry, sheetHeightPx, scrollPx ->
                     val animateExpand = touchInput && sheetHeightPx > 0f
@@ -870,7 +1142,7 @@ fun MainContainer(
                 uiState = uiState.copy(showExportFormatPicker = false)
                 fileActions.requestExport(format)
             },
-            onDismissExportPicker = { uiState = uiState.copy(showExportFormatPicker = false) }
+            onDismissExportPicker = { uiState = uiState.copy(showExportFormatPicker = false, exportTargetIds = null) }
         )
     }
 }

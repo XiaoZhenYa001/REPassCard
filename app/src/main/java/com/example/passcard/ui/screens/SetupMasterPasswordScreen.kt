@@ -87,18 +87,19 @@ fun SetupMasterPasswordScreen(
     val focusRequester = remember { FocusRequester() }
 
     // Tie a background result to its input so editing never displays the previous password's result.
-    val strengthCheck by produceState<Pair<String, PasswordAssessment?>?>(initialValue = null, key1 = newPassword) {
+    var strengthCheck by remember(newPassword) { mutableStateOf<Pair<String, PasswordAssessment?>?>(null) }
+    LaunchedEffect(newPassword) {
         val candidate = newPassword
-        value = null
-        if (candidate.isEmpty()) return@produceState
+        strengthCheck = null
+        if (candidate.isEmpty()) return@LaunchedEffect
         delay(120)
         try {
             val assessment = withContext(Dispatchers.Default) { PasswordHealthAnalyzer.assessPassword(candidate) }
-            value = candidate to assessment
+            strengthCheck = candidate to assessment
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
-            value = candidate to null
+            strengthCheck = candidate to null
         }
     }
     val currentStrengthCheck = strengthCheck?.takeIf { it.first == newPassword }

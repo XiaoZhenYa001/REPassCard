@@ -2,6 +2,7 @@ package com.example.passcard.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,11 +10,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -31,8 +34,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -74,7 +80,10 @@ fun SecurityScoreCard(
     modifier: Modifier = Modifier,
     currentLanguage: AppLanguage = AppLanguage.CHINESE,
     hasPasswords: Boolean = true,
-    localNotice: String? = null
+    localNotice: String? = null,
+    totalCount: Int = 0,
+    weakCount: Int = 0,
+    reusedCount: Int = 0
 ) {
     val themeColors = rememberThemeColors()
     val touchInput = LocalInputModeManager.current.inputMode == InputMode.Touch
@@ -153,40 +162,120 @@ fun SecurityScoreCard(
             }
         }
 
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing8)) {
-            ChangingLabel(
-                text = if (hasPasswords) safeScore.toString() else "—",
-                style = SecurityScoreStyle,
-                color = Color.White,
-                modifier = Modifier.alignByBaseline()
-            )
-            if (hasPasswords) Text(
-                text = "/ 100",
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.W500),
-                color = Color.White.copy(alpha = 0.66f),
-                modifier = Modifier.alignByBaseline()
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing16)
+        ) {
+            Box(
+                modifier = Modifier.size(104.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.size(104.dp)) {
+                    val stroke = 9.dp.toPx()
+                    val inset = stroke / 2f
+                    val arcSize = Size(size.width - stroke, size.height - stroke)
+                    val topLeft = Offset(inset, inset)
+                    val startAngle = 140f
+                    val maxSweep = 260f
+                    drawArc(
+                        color = Color.White.copy(alpha = 0.14f),
+                        startAngle = startAngle,
+                        sweepAngle = maxSweep,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(width = stroke, cap = StrokeCap.Round)
+                    )
+                    if (hasPasswords && animatedProgress > 0f) {
+                        drawArc(
+                            color = statusColor,
+                            startAngle = startAngle,
+                            sweepAngle = maxSweep * animatedProgress,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = Stroke(width = stroke, cap = StrokeCap.Round)
+                        )
+                    }
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    ChangingLabel(
+                        text = if (hasPasswords) safeScore.toString() else "—",
+                        style = SecurityScoreStyle.copy(fontSize = androidx.compose.ui.unit.TextUnit(34f, androidx.compose.ui.unit.TextUnitType.Sp), lineHeight = androidx.compose.ui.unit.TextUnit(36f, androidx.compose.ui.unit.TextUnitType.Sp)),
+                        color = Color.White
+                    )
+                    if (hasPasswords) {
+                        Text(
+                            text = "/ 100",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.62f)
+                        )
+                    }
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(Spacing4)
+            ) {
+                Text(
+                    text = grade,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.W700),
+                    color = statusColor
+                )
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.72f)
+                )
+            }
         }
-
-        if (hasPasswords) LinearProgressIndicator(
-            progress = { animatedProgress },
-            color = statusColor,
-            trackColor = Color.White.copy(alpha = 0.14f),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(8.dp)
-                .clip(RoundedCornerShape(4.dp))
-        )
-        Text(
-            text = grade,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.W700),
-            color = statusColor
-        )
-        Text(
-            text = description,
-            style = MaterialTheme.typography.bodySmall,
-            color = Color.White.copy(alpha = 0.72f)
-        )
+        if (hasPasswords && totalCount > 0) {
+            val safeIssues = (weakCount + reusedCount).coerceAtMost(totalCount)
+            val healthyShare = ((totalCount - safeIssues).coerceAtLeast(0)).toFloat() / totalCount
+            val weakShare = weakCount.coerceAtLeast(0).toFloat() / totalCount
+            val reusedShare = reusedCount.coerceAtLeast(0).toFloat() / totalCount
+            val totalWeight = (healthyShare + weakShare + reusedShare).coerceAtLeast(1f)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(Color.White.copy(alpha = 0.12f)),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                if (healthyShare > 0f) {
+                    Box(Modifier.weight(healthyShare / totalWeight).height(6.dp).background(SuccessDark))
+                }
+                if (weakShare > 0f) {
+                    Box(Modifier.weight(weakShare / totalWeight).height(6.dp).background(ErrorDark))
+                }
+                if (reusedShare > 0f) {
+                    Box(Modifier.weight(reusedShare / totalWeight).height(6.dp).background(WarningDark))
+                }
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(Spacing12),
+                verticalArrangement = Arrangement.spacedBy(Spacing4)
+            ) {
+                ScoreLegendDot(
+                    color = SuccessDark,
+                    label = if (isZh) "未见异常" else "Healthy"
+                )
+                if (weakCount > 0) {
+                    ScoreLegendDot(
+                        color = ErrorDark,
+                        label = if (isZh) "弱密码 $weakCount" else "Weak $weakCount"
+                    )
+                }
+                if (reusedCount > 0) {
+                    ScoreLegendDot(
+                        color = WarningDark,
+                        label = if (isZh) "重复 $reusedCount" else "Reused $reusedCount"
+                    )
+                }
+            }
+        }
         if (!localNotice.isNullOrBlank()) {
             HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
             Text(
@@ -372,5 +461,25 @@ fun SecurityOperationState(
             Text(errorMessage, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             OutlinedButton(onClick = onRetry) { Text(if (isZh) "重试" else "Retry") }
         }
+    }
+}
+
+@Composable
+private fun ScoreLegendDot(color: Color, label: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(color)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = 0.66f)
+        )
     }
 }

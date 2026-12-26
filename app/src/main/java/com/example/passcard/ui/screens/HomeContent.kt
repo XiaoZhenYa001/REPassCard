@@ -28,6 +28,11 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
@@ -66,14 +71,18 @@ import com.example.passcard.R
 import com.example.passcard.data.PasswordCategories
 import com.example.passcard.data.PasswordSearch
 import com.example.passcard.data.PasswordSecurityStats
+import com.example.passcard.data.SearchMatch
+import com.example.passcard.data.formatSearchMatchHint
 import com.example.passcard.ui.components.CategoryTagRow
 import com.example.passcard.ui.components.ChangingLabel
 import com.example.passcard.ui.components.InlineDisclosure
 import com.example.passcard.ui.components.LoadingIndicator
+import com.example.passcard.ui.components.LocalBottomBarInset
 import com.example.passcard.ui.components.PasswordListItem
 import com.example.passcard.ui.components.PasswordSearchBar
 import com.example.passcard.ui.components.PressableScale
 import com.example.passcard.ui.components.rememberDisclosureProgress
+import com.example.passcard.ui.theme.appleListRowSurface
 import com.example.passcard.ui.theme.IconBgBlue
 import com.example.passcard.ui.theme.LocalThemeColors
 import com.example.passcard.ui.theme.MotionDuration
@@ -120,6 +129,7 @@ fun HomeContent(
     onRetry: () -> Unit = {},
     isHealthLoading: Boolean = false,
     healthErrorMessage: String? = null,
+    searchMatchHints: Map<String, SearchMatch> = emptyMap(),
     scrollState: LazyListState = rememberLazyListState()
 ) {
     val themeColors = LocalThemeColors.current
@@ -135,13 +145,19 @@ fun HomeContent(
         passwordCount == 0 && passwordItems.isEmpty()
     val attentionCount = securityStats.weakCount + securityStats.reusedCount
 
+    val bottomBarInset = LocalBottomBarInset.current
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
             .imePadding(),
         state = scrollState,
-        contentPadding = PaddingValues(horizontal = Spacing20, vertical = Spacing20)
+        contentPadding = PaddingValues(
+            start = Spacing20,
+            end = Spacing20,
+            top = Spacing20,
+            bottom = Spacing20 + bottomBarInset
+        )
     ) {
         item(key = "home_header", contentType = "header") {
             InlineDisclosure(!compactSearch, overview) {
@@ -278,7 +294,16 @@ fun HomeContent(
                 }
             }
         }
-        if (isLoading) {
+        if (isLoading && passwordItems.isEmpty()) {
+            item(key = "home_skeleton", contentType = "loading") {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(top = Spacing12),
+                    verticalArrangement = Arrangement.spacedBy(Spacing10)
+                ) {
+                    repeat(3) { HomeSkeletonRow() }
+                }
+            }
+        } else if (isLoading) {
             item(key = "home_loading", contentType = "loading") {
                 LoadingIndicator(if (isZh) "正在读取保险库…" else "Reading your vault…",
                     Modifier.fillMaxWidth().padding(vertical = Spacing16), compact = true)
@@ -314,10 +339,14 @@ fun HomeContent(
                     copyContentDescription = if (isZh) "复制密码" else "Copy password",
                     copiedToastMessage = if (isZh) "已复制密码" else "Password copied",
                     copyFailedMessage = if (isZh) "无法复制" else "Could not copy",
+                    isPinned = password.isPinned,
+                    matchHint = searchMatchHints[password.id]?.let { formatSearchMatchHint(it, isZh) },
                     onClick = { onPasswordClick(password.id) },
                     modifier = Modifier
-                        .animateItemPlacement(
-                            tween(if (touchInput) MotionDuration.Standard else 0, easing = MotionEasing.EnterExit)
+                        .animateItem(
+                            fadeInSpec = tween(if (touchInput) MotionDuration.Fast else 0, easing = MotionEasing.EnterExit),
+                            placementSpec = tween(if (touchInput) MotionDuration.Standard else 0, easing = MotionEasing.EnterExit),
+                            fadeOutSpec = tween(if (touchInput) MotionDuration.Fast else 0, easing = MotionEasing.EnterExit)
                         )
                         .padding(top = if (index == 0) Spacing12 else Spacing10)
                 )
@@ -455,12 +484,22 @@ private fun HomeEmptyState(
                 Icon(Icons.Outlined.Search, contentDescription = null, tint = themeColors.primary)
             }
         } else {
-            Image(
-                painter = painterResource(id = R.drawable.empty_records_icon),
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.size(88.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(96.dp)
+                    .clip(RoundedCornerShape(Radius20))
+                    .background(if (themeColors.isDark) themeColors.surfaceVariant.copy(alpha = 0.55f) else Color.Transparent),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.empty_records_icon),
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .size(84.dp)
+                        .graphicsLayer { alpha = if (themeColors.isDark) 0.88f else 1f }
+                )
+            }
         }
         Text(
             text = if (isSearching) {
@@ -495,5 +534,62 @@ private fun HomeEmptyState(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun HomeSkeletonRow() {
+    val themeColors = LocalThemeColors.current
+    val transition = rememberInfiniteTransition(label = "home_skeleton")
+    val pulse by transition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 0.85f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 750, easing = MotionEasing.EnterExit),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "home_skeleton_alpha"
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 72.dp)
+            .appleListRowSurface(colors = themeColors, radius = Radius18)
+            .padding(horizontal = Spacing16, vertical = 12.dp)
+            .graphicsLayer { alpha = pulse },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing12)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(RoundedCornerShape(Radius10))
+                .background(themeColors.surfaceVariant)
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.48f)
+                    .height(14.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(themeColors.surfaceVariant)
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.30f)
+                    .height(10.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(themeColors.surfaceVariant)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(Radius10))
+                .background(themeColors.surfaceVariant)
+        )
     }
 }

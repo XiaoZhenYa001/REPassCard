@@ -72,7 +72,6 @@ fun WeakPasswordsScreen(
     assessments: Map<String, PasswordAssessment> = emptyMap()
 ) {
     val isZh = currentLanguage == AppLanguage.CHINESE
-    BackHandler(onBack = onBack)
     SecurityListScaffold(
         title = if (isZh) "弱密码" else "Weak Passwords",
         subtitle = if (isLoading) (if (isZh) "正在本机检查…" else "Checking locally…") else if (errorMessage != null) (if (isZh) "检查未完成" else "Check incomplete") else if (isZh) "${items.size} 个账户需要关注" else "${items.size} accounts need attention",
@@ -110,7 +109,6 @@ fun ReusedPasswordsScreen(
     onRetry: () -> Unit = {}
 ) {
     val isZh = currentLanguage == AppLanguage.CHINESE
-    BackHandler(onBack = onBack)
     val accountCount = remember(groups) { groups.sumOf { it.count } }
     SecurityListScaffold(
         title = if (isZh) "重复使用" else "Reused Passwords",

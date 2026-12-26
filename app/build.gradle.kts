@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
     alias(libs.plugins.room)
     alias(libs.plugins.baselineprofile)
@@ -39,22 +40,17 @@ android {
     }
     kotlinOptions {
         jvmTarget = "11"
+    }
+    composeCompiler {
         if (providers.gradleProperty("enableComposeCompilerReports").orNull == "true") {
-            val reportsDir = layout.buildDirectory.dir("compose_compiler").get().asFile.absolutePath
-            freeCompilerArgs += listOf(
-                "-P",
-                "plugin:androidx.compose.compiler.plugins.kotlin:reportsDestination=$reportsDir",
-                "-P",
-                "plugin:androidx.compose.compiler.plugins.kotlin:metricsDestination=$reportsDir"
-            )
+            val reportsDir = layout.buildDirectory.dir("compose_compiler")
+            reportsDestination.set(reportsDir)
+            metricsDestination.set(reportsDir)
         }
     }
     buildFeatures {
         buildConfig = true
         compose = true
-    }
-    composeOptions {
-        kotlinCompilerExtensionVersion = "1.5.8"
     }
     packaging {
         resources {

@@ -52,7 +52,7 @@ fun FormatPickerSheet(
 ) {
     val visibility = remember { MutableTransitionState(false) }
     visibility.targetState = visible
-    val transition = updateTransition(visibility, label = "format_sheet_visibility")
+    val transition = rememberTransition(visibility, label = "format_sheet_visibility")
     if (!visibility.currentState && !visibility.targetState && visibility.isIdle) return
 
     val themeColors = LocalThemeColors.current

@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
@@ -69,6 +70,7 @@ import com.example.passcard.data.LinkedAccountGraph
 import com.example.passcard.data.PasswordAssessment
 import com.example.passcard.data.PasswordCategories
 import com.example.passcard.data.PasswordHealthAnalyzer
+import com.example.passcard.data.PasswordHistoryCodec
 import com.example.passcard.data.PasswordWeakReason
 import com.example.passcard.ui.components.*
 import com.example.passcard.ui.theme.*
@@ -94,7 +96,7 @@ private val ICON_PICKER_MIME_TYPES = arrayOf(
     "*/*"
 )
 
-private enum class ExtraFieldKey {
+internal enum class ExtraFieldKey {
     WEBSITE,
     PHONE,
     EMAIL,
@@ -102,7 +104,7 @@ private enum class ExtraFieldKey {
     NOTE
 }
 
-private enum class EditSheetMode {
+internal enum class EditSheetMode {
     ADD_INFO,
     PICK_CATEGORY,
     CREATE_CATEGORY,
@@ -181,6 +183,7 @@ fun EditScreen(
     availableCategories: List<String> = emptyList(),
     loadAllPasswords: suspend () -> List<PasswordItem> = { emptyList() },
     allPasswords: List<PasswordItem> = emptyList(),
+    findDuplicatePasswordNames: (suspend (password: String, excludeId: String) -> List<String>)? = null,
     onOpenLinkedRecord: ((PasswordItem) -> Unit)? = null
 ) {
     val themeColors = LocalThemeColors.current
@@ -294,20 +297,26 @@ fun EditScreen(
     }
 
     // Keep the previous result visible during the debounce so typing doesn't move the form.
-    val passwordAssessment by produceState<PasswordAssessment?>(
-        initialValue = null,
-        key1 = uiState.password
-    ) {
+    var passwordAssessment by remember { mutableStateOf<PasswordAssessment?>(null) }
+    var duplicatePasswordNames by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(uiState.password, uiState.id) {
         val candidate = uiState.password
         if (candidate.isEmpty()) {
-            value = null
-            return@produceState
+            passwordAssessment = null
+            duplicatePasswordNames = emptyList()
+            return@LaunchedEffect
         }
         delay(100)
-        val assessed = withContext(Dispatchers.Default) {
+        val assessment = withContext(Dispatchers.Default) {
             PasswordHealthAnalyzer.assessPassword(candidate)
         }
-        value = assessed
+        val duplicates = if (findDuplicatePasswordNames != null) {
+            runCatching { findDuplicatePasswordNames(candidate, uiState.id) }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+        passwordAssessment = assessment
+        duplicatePasswordNames = duplicates
     }
 
     val categories = remember(availableCategories, uiState.category) {
@@ -366,12 +375,6 @@ fun EditScreen(
         ).show()
     }
 
-    fun hasImageReadPermission(): Boolean {
-        return PasswordIconStorage.requiredReadPermissions().any { permission ->
-            ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
-        }
-    }
-
     fun loadLocalImages() {
         scope.launch {
             val result = withContext(Dispatchers.IO) { PasswordIconStorage.listLocalImages(context) }
@@ -380,47 +383,34 @@ fun EditScreen(
         }
     }
 
-    val imagePermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { grants ->
-        if (grants.values.any { it }) {
-            loadLocalImages()
-        } else {
-            val message = if (isZh) {
-                "无法读取本地图片：请允许图片访问权限，或使用上传按钮选择图片。"
-            } else {
-                "Cannot read local images. Allow image access or use Upload to pick an image."
-            }
-            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-        }
-    }
-
     fun refreshLocalImages() {
-        if (!hasImageReadPermission()) {
-            imagePermissionLauncher.launch(PasswordIconStorage.requiredReadPermissions())
-        } else {
-            loadLocalImages()
-        }
+        loadLocalImages()
     }
 
-    val uploadIconLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        runCatching {
-            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
+    fun importIconUri(uri: android.net.Uri) {
         scope.launch {
             isImportingImage = true
             val result = withContext(Dispatchers.IO) { PasswordIconStorage.importPickedIcon(context, uri) }
             result.onSuccess { saved ->
                 pickerIconType = PasswordIconType.IMAGE
                 pickerIconValue = saved.uriString
-                refreshLocalImages()
+                loadLocalImages()
                 saved.warning?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
             }.onFailure { showImageError(it) }
             isImportingImage = false
         }
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) importIconUri(uri)
+    }
+
+    val uploadIconLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) importIconUri(uri)
     }
 
     fun processLocalImage(image: LocalIconImage) {
@@ -485,6 +475,16 @@ fun EditScreen(
         val now = System.currentTimeMillis()
         val id = uiState.id.ifEmpty { java.util.UUID.randomUUID().toString() }
         val safeLinkedId = if (uiState.linkedAccountId == id) "" else uiState.linkedAccountId
+        val nextHistory = if (password != null) {
+            PasswordHistoryCodec.recordChange(
+                existing = password.passwordHistory,
+                previousPassword = password.password,
+                nextPassword = uiState.password,
+                changedAt = now
+            )
+        } else {
+            emptyList()
+        }
         return PasswordItem(
             id = id,
             name = uiState.name,
@@ -503,7 +503,9 @@ fun EditScreen(
             deviceId = password?.deviceId.orEmpty(),
             deletedAt = password?.deletedAt,
             linkedAccountId = safeLinkedId,
-            customFields = cleanedCustom
+            customFields = cleanedCustom,
+            isPinned = password?.isPinned ?: false,
+            passwordHistory = nextHistory
         )
     }
 
@@ -881,6 +883,7 @@ fun EditScreen(
                                     passwordAssessment?.let { assessment ->
                                         EditPasswordHealthBar(
                                             assessment = assessment,
+                                            duplicateNames = duplicatePasswordNames,
                                             isZh = isZh,
                                             themeColors = themeColors
                                         )
@@ -1336,19 +1339,27 @@ fun EditScreen(
     if (showDeleteDialog) {
         val deleteMessage = buildString {
             append(uiState.name.ifBlank { if (isZh) "未命名记录" else "Untitled item" })
+            append("\n\n")
+            append(
+                if (isZh) {
+                    "将移入回收站并保留 30 天，期间可在「设置 → 回收站」恢复。"
+                } else {
+                    "It will stay in Trash for 30 days and can be restored from Settings → Trash."
+                }
+            )
             if (linkedPlatforms.isNotEmpty()) {
-                append("\n\n")
+                append("\n")
                 append(
                     if (isZh) {
-                        "删除后，已关联此账号的 ${linkedPlatforms.size} 个平台将自动解除关联。"
+                        "在回收站期间，已关联此账号的 ${linkedPlatforms.size} 个平台将暂时隐藏关联。"
                     } else {
-                        "${linkedPlatforms.size} linked platform(s) will be automatically unlinked."
+                        "${linkedPlatforms.size} linked platform(s) will temporarily hide this link while in Trash."
                     }
                 )
             }
         }
         EditDialogCard(
-            title = if (isZh) "删除这条密码记录？" else "Delete this password?",
+            title = if (isZh) "移入回收站？" else "Move to Trash?",
             onDismissRequest = { if (!isSaving) showDeleteDialog = false },
             dismissOnBackPress = !isSaving,
             dismissOnClickOutside = !isSaving
@@ -1389,7 +1400,7 @@ fun EditScreen(
                             } catch (_: Exception) {
                                 Toast.makeText(
                                     context,
-                                    if (isZh) "删除失败，请重试。" else "Delete failed. Please try again.",
+                                    if (isZh) "移入回收站失败，请重试。" else "Could not move to Trash. Please try again.",
                                     Toast.LENGTH_LONG
                                 ).show()
                             } finally {
@@ -1405,7 +1416,7 @@ fun EditScreen(
                     )
                 ) {
                     Text(
-                        text = if (isZh) "删除" else "Delete",
+                        text = if (isZh) "移入回收站" else "Move to Trash",
                         fontWeight = FontWeight.W600
                     )
                 }
@@ -1431,7 +1442,12 @@ fun EditScreen(
             },
             onRefreshLocalImages = { refreshLocalImages() },
             onLocalImageClick = { image -> processLocalImage(image) },
-            onUploadClick = { uploadIconLauncher.launch(ICON_PICKER_MIME_TYPES) },
+            onUploadClick = {
+                photoPickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            },
+            onUploadDocumentClick = { uploadIconLauncher.launch(ICON_PICKER_MIME_TYPES) },
             onDismiss = { showIconPicker = false },
             onConfirm = {
                 val changed = pickerIconType != uiState.iconType || pickerIconValue != uiState.iconValue
@@ -1443,646 +1459,3 @@ fun EditScreen(
     }
 }
 
-@Composable
-private fun EditActionSheetContent(
-    mode: EditSheetMode,
-    isZh: Boolean,
-    uiState: EditUiState,
-    categories: List<String>,
-    visibleExtraFields: List<ExtraFieldKey>,
-    hidePasswordRow: Boolean,
-    vaultItems: List<PasswordItem>,
-    onChangeMode: (EditSheetMode) -> Unit,
-    onClose: () -> Unit,
-    onSelectCategory: (String) -> Unit,
-    onShowStandalonePassword: () -> Unit,
-    onAddExtraField: (ExtraFieldKey) -> Unit,
-    onSelectLinkedAccount: (PasswordItem) -> Unit,
-    onAddCustomField: (label: String, value: String) -> Unit
-) {
-    val themeColors = LocalThemeColors.current
-    val touchInput = LocalInputModeManager.current.inputMode == InputMode.Touch
-    val title = when (mode) {
-        EditSheetMode.ADD_INFO -> if (isZh) "添加信息" else "Add info"
-        EditSheetMode.PICK_CATEGORY -> if (isZh) "选择分类" else "Choose category"
-        EditSheetMode.CREATE_CATEGORY -> if (isZh) "新建分类" else "New category"
-        EditSheetMode.PICK_LINKED_ACCOUNT -> if (isZh) "选择登录账号" else "Select login account"
-        EditSheetMode.ADD_CUSTOM_FIELD -> if (isZh) "添加自定义字段" else "Add custom field"
-    }
-    val parentMode = when (mode) {
-        EditSheetMode.ADD_INFO -> null
-        EditSheetMode.CREATE_CATEGORY -> EditSheetMode.PICK_CATEGORY
-        EditSheetMode.PICK_CATEGORY -> EditSheetMode.ADD_INFO.takeIf { ExtraFieldKey.CATEGORY !in visibleExtraFields }
-        else -> EditSheetMode.ADD_INFO
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .imePadding()
-            .padding(horizontal = Spacing20)
-            .padding(bottom = Spacing20)
-    ) {
-        // Sheet header
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(bottom = Spacing12),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing8)
-        ) {
-            if (parentMode != null) {
-                PressableScale(
-                    onClick = { onChangeMode(parentMode) },
-                    modifier = Modifier.semantics { role = Role.Button }
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(Radius10)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = if (isZh) "返回" else "Back",
-                            tint = themeColors.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-            }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.W700
-                ),
-                color = themeColors.onBackground,
-                modifier = Modifier.weight(1f)
-            )
-            PressableScale(
-                onClick = onClose,
-                modifier = Modifier.semantics { role = Role.Button }
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(Radius14))
-                        .background(themeColors.surfaceVariant),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Close,
-                        contentDescription = if (isZh) "关闭" else "Close",
-                        tint = themeColors.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-        }
-
-        AnimatedContent(
-            targetState = mode,
-            transitionSpec = {
-                val transform = if (!touchInput) {
-                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                } else {
-                    val forward = initialState == EditSheetMode.ADD_INFO || targetState == EditSheetMode.CREATE_CATEGORY
-                    val enterOffset: (Int) -> Int = { full -> if (forward) full / 12 else -full / 16 }
-                    val exitOffset: (Int) -> Int = { full -> if (forward) -full / 16 else full / 12 }
-                    (slideInHorizontally(
-                        initialOffsetX = enterOffset,
-                        animationSpec = tween(MotionDuration.Emphasized, easing = MotionEasing.EnterExit)
-                    ) + fadeIn(tween(MotionDuration.Standard, easing = MotionEasing.EnterExit))) togetherWith
-                        (slideOutHorizontally(
-                            targetOffsetX = exitOffset,
-                            animationSpec = tween(MotionDuration.Exit, easing = MotionEasing.EnterExit)
-                        ) + fadeOut(tween(MotionDuration.Exit, easing = MotionEasing.EnterExit)))
-                }
-                transform.using(SizeTransform { _, _ ->
-                    tween(if (touchInput) MotionDuration.Emphasized else 0, easing = MotionEasing.Drawer)
-                })
-            },
-            label = "edit_sheet_mode"
-        ) { currentMode ->
-            when (currentMode) {
-                EditSheetMode.ADD_INFO -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(Spacing4)
-                    ) {
-                        EditSheetOptionRow(
-                            title = if (uiState.linkedAccountId.isNotBlank()) {
-                                if (isZh) "更换登录账号" else "Change login account"
-                            } else {
-                                if (isZh) "关联登录账号" else "Link login account"
-                            },
-                            subtitle = if (isZh) "例如使用 Google 登录" else "e.g. Sign in with Google",
-                            icon = Icons.Outlined.Link,
-                            onClick = { onChangeMode(EditSheetMode.PICK_LINKED_ACCOUNT) }
-                        )
-
-                        if (hidePasswordRow) {
-                            EditSheetOptionRow(
-                                title = if (isZh) "独立密码" else "Standalone password",
-                                subtitle = if (isZh) "为此记录单独保存密码" else "Store a separate password for this item",
-                                icon = Icons.Outlined.Key,
-                                trailingIcon = Icons.Outlined.Add,
-                                onClick = onShowStandalonePassword
-                            )
-                        }
-
-                        if (ExtraFieldKey.WEBSITE !in visibleExtraFields) {
-                            EditSheetOptionRow(
-                                title = if (isZh) "网址" else "Website",
-                                icon = Icons.Outlined.Language,
-                                trailingIcon = Icons.Outlined.Add,
-                                onClick = { onAddExtraField(ExtraFieldKey.WEBSITE) }
-                            )
-                        }
-                        if (ExtraFieldKey.PHONE !in visibleExtraFields) {
-                            EditSheetOptionRow(
-                                title = if (isZh) "手机号" else "Phone number",
-                                icon = Icons.Outlined.PhoneAndroid,
-                                trailingIcon = Icons.Outlined.Add,
-                                onClick = { onAddExtraField(ExtraFieldKey.PHONE) }
-                            )
-                        }
-                        if (ExtraFieldKey.EMAIL !in visibleExtraFields) {
-                            EditSheetOptionRow(
-                                title = if (isZh) "联系邮箱" else "Contact email",
-                                icon = Icons.Outlined.Email,
-                                trailingIcon = Icons.Outlined.Add,
-                                onClick = { onAddExtraField(ExtraFieldKey.EMAIL) }
-                            )
-                        }
-                        if (ExtraFieldKey.CATEGORY !in visibleExtraFields) {
-                            EditSheetOptionRow(
-                                title = if (isZh) "分类" else "Category",
-                                icon = Icons.Outlined.LocalOffer,
-                                onClick = { onChangeMode(EditSheetMode.PICK_CATEGORY) }
-                            )
-                        }
-                        if (ExtraFieldKey.NOTE !in visibleExtraFields) {
-                            EditSheetOptionRow(
-                                title = if (isZh) "备注" else "Note",
-                                icon = Icons.Outlined.Description,
-                                trailingIcon = Icons.Outlined.Add,
-                                onClick = { onAddExtraField(ExtraFieldKey.NOTE) }
-                            )
-                        }
-
-                        EditSheetOptionRow(
-                            title = if (isZh) "自定义字段" else "Custom field",
-                            subtitle = if (isZh) "自己命名，例如国家/地区" else "Custom label, e.g. Region",
-                            icon = Icons.Outlined.PostAdd,
-                            onClick = { onChangeMode(EditSheetMode.ADD_CUSTOM_FIELD) }
-                        )
-                    }
-                }
-
-                EditSheetMode.PICK_CATEGORY -> EditCategoryChoices(
-                    categories = categories,
-                    selectedCategory = uiState.category,
-                    isZh = isZh,
-                    onSelect = onSelectCategory,
-                    onCreate = { onChangeMode(EditSheetMode.CREATE_CATEGORY) },
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp)
-                )
-
-                EditSheetMode.CREATE_CATEGORY -> {
-                    var name by rememberSaveable { mutableStateOf("") }
-                    val nameFocus = remember { FocusRequester() }
-                    LaunchedEffect(Unit) { nameFocus.requestFocus() }
-                    fun submit() {
-                        if (name.isBlank()) return
-                        val existing = categories.firstOrNull { PasswordCategories.matches(it, name) }
-                        onSelectCategory(existing ?: name.trim())
-                    }
-                    Column(
-                        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(Spacing16)
-                    ) {
-                        OutlinedTextField(
-                            value = name,
-                            onValueChange = { name = it },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth().focusRequester(nameFocus),
-                            shape = RoundedCornerShape(Radius14),
-                            colors = editOutlinedTextFieldColors(themeColors),
-                            label = { Text(if (isZh) "分类名称" else "Category name") },
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onDone = { submit() })
-                        )
-                        Button(
-                            enabled = name.isNotBlank(),
-                            onClick = ::submit,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                            shape = RoundedCornerShape(Radius14),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = themeColors.primary,
-                                contentColor = themeColors.onPrimary
-                            )
-                        ) {
-                            Text(if (isZh) "使用此分类" else "Use this category")
-                        }
-                    }
-                }
-
-                EditSheetMode.PICK_LINKED_ACCOUNT -> {
-                    val candidates = remember(vaultItems, uiState.id) {
-                        vaultItems.filter { candidate ->
-                            LinkedAccountGraph.canLinkTo(uiState.id, candidate.id, vaultItems)
-                        }
-                    }
-                    var filterQuery by remember { mutableStateOf("") }
-                    val filtered = remember(candidates, filterQuery) {
-                        val q = filterQuery.trim()
-                        if (q.isEmpty()) candidates
-                        else candidates.filter { item ->
-                            item.name.contains(q, ignoreCase = true) ||
-                                item.username.contains(q, ignoreCase = true) ||
-                                item.email.contains(q, ignoreCase = true) ||
-                                item.phone.contains(q, ignoreCase = true)
-                        }
-                    }
-
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(Spacing8)
-                    ) {
-                        if (candidates.size > 5) {
-                            OutlinedTextField(
-                                value = filterQuery,
-                                onValueChange = { filterQuery = it },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(Radius12),
-                                colors = editOutlinedTextFieldColors(themeColors),
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Search,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                },
-                                placeholder = {
-                                    Text(if (isZh) "搜索账号..." else "Search accounts...")
-                                }
-                            )
-                        }
-
-                        if (filtered.isEmpty()) {
-                            Text(
-                                text = if (candidates.isEmpty()) {
-                                    if (isZh) "暂无可关联的其他账号" else "No other accounts available to link"
-                                } else {
-                                    if (isZh) "没有匹配的账号" else "No matching accounts"
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = themeColors.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = Spacing20, horizontal = Spacing8)
-                            )
-                        } else {
-                            LazyColumn(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = 360.dp),
-                                verticalArrangement = Arrangement.spacedBy(Spacing4)
-                            ) {
-                                items(filtered, key = { it.id }) { item ->
-                                    EditSheetOptionRow(
-                                        title = item.name.ifBlank { if (isZh) "未命名记录" else "Untitled item" },
-                                        subtitle = item.accountLabel(),
-                                        selected = item.id == uiState.linkedAccountId,
-                                        leadingContent = {
-                                            PasswordIcon(
-                                                label = item.name,
-                                                iconType = item.iconType,
-                                                iconValue = item.iconValue,
-                                                size = 36.dp,
-                                                cornerRadius = Radius10
-                                            )
-                                        },
-                                        onClick = { onSelectLinkedAccount(item) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                EditSheetMode.ADD_CUSTOM_FIELD -> {
-                    var labelInput by remember { mutableStateOf("") }
-                    var valueInput by remember { mutableStateOf("") }
-                    var showLabelError by remember { mutableStateOf(false) }
-                    val labelFocus = remember { FocusRequester() }
-                    val valueFocus = remember { FocusRequester() }
-
-                    LaunchedEffect(Unit) {
-                        delay(80)
-                        runCatching { labelFocus.requestFocus() }
-                    }
-
-                    fun submitCustomField() {
-                        val trimmedLabel = labelInput.trim()
-                        if (trimmedLabel.isEmpty()) {
-                            showLabelError = true
-                            runCatching { labelFocus.requestFocus() }
-                            return
-                        }
-                        onAddCustomField(trimmedLabel, valueInput.trim())
-                    }
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(Spacing12)
-                    ) {
-                        OutlinedTextField(
-                            value = labelInput,
-                            onValueChange = {
-                                labelInput = it
-                                if (showLabelError && it.isNotBlank()) showLabelError = false
-                            },
-                            singleLine = true,
-                            isError = showLabelError,
-                            modifier = Modifier.fillMaxWidth().focusRequester(labelFocus),
-                            shape = RoundedCornerShape(Radius12),
-                            colors = editOutlinedTextFieldColors(themeColors),
-                            label = { Text(if (isZh) "字段名称" else "Field name") },
-                            placeholder = { Text(if (isZh) "例如：国家/地区" else "e.g. Region") },
-                            supportingText = if (showLabelError) {
-                                { Text(if (isZh) "请填写字段名称" else "Please enter a field name") }
-                            } else {
-                                null
-                            },
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                            keyboardActions = KeyboardActions(onNext = { runCatching { valueFocus.requestFocus() } })
-                        )
-
-                        OutlinedTextField(
-                            value = valueInput,
-                            onValueChange = { valueInput = it },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth().focusRequester(valueFocus),
-                            shape = RoundedCornerShape(Radius12),
-                            colors = editOutlinedTextFieldColors(themeColors),
-                            label = { Text(if (isZh) "字段内容" else "Field value") },
-                            placeholder = { Text(if (isZh) "例如：日本" else "e.g. Japan") },
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onDone = { submitCustomField() })
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(top = Spacing4),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            Button(
-                                onClick = ::submitCustomField,
-                                modifier = Modifier.heightIn(min = 44.dp),
-                                shape = RoundedCornerShape(Radius12),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = themeColors.primary,
-                                    contentColor = themeColors.onPrimary
-                                )
-                            ) {
-                                Text(
-                                    text = if (isZh) "添加字段" else "Add field",
-                                    fontWeight = FontWeight.W600
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun GeneratedPasswordDialog(
-    candidate: String,
-    regenerateTick: Int,
-    spec: RandomPasswordSpec,
-    replacingExistingPassword: Boolean,
-    isChinese: Boolean,
-    onRegenerate: () -> Unit,
-    onDismiss: () -> Unit,
-    onUse: () -> Unit
-) {
-    val colors = LocalThemeColors.current
-    val touchInput = LocalInputModeManager.current.inputMode == InputMode.Touch
-    val groups = remember(spec, isChinese) {
-        PasswordCharacterGroup.entries
-            .filter { spec.selectedCharacters(it).isNotEmpty() }
-            .map {
-                when (it) {
-                    PasswordCharacterGroup.Uppercase -> if (isChinese) "大写字母" else "uppercase"
-                    PasswordCharacterGroup.Lowercase -> if (isChinese) "小写字母" else "lowercase"
-                    PasswordCharacterGroup.Numbers -> if (isChinese) "数字" else "numbers"
-                    PasswordCharacterGroup.Symbols -> if (isChinese) "符号" else "symbols"
-                }
-            }
-            .joinToString(if (isChinese) "、" else ", ")
-    }
-
-    // Keep the displayed password identical to what the copy and use actions will return.
-    val previewScale = remember { Animatable(1f) }
-    LaunchedEffect(regenerateTick, touchInput) {
-        if (touchInput) {
-            previewScale.snapTo(MotionScale.Enter)
-            previewScale.animateTo(1f, tween(MotionDuration.Standard, easing = MotionEasing.EnterExit))
-        } else {
-            previewScale.snapTo(1f)
-        }
-    }
-
-    EditDialogCard(
-        title = if (isChinese) "预览随机密码" else "Password preview",
-        onDismissRequest = onDismiss
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(Radius14))
-                .background(colors.primaryLight)
-                .padding(start = Spacing14, end = Spacing6, top = Spacing12, bottom = Spacing12),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing8)
-        ) {
-            Text(
-                text = candidate,
-                modifier = Modifier.weight(1f).graphicsLayer {
-                    scaleX = previewScale.value
-                    scaleY = previewScale.value
-                },
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    fontSize = 16.sp,
-                    lineHeight = 24.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.W600,
-                    letterSpacing = 0.5.sp
-                ),
-                color = colors.onBackground,
-                textAlign = TextAlign.Center
-            )
-            CopyPasswordButton(
-                text = candidate,
-                themeColors = colors,
-                contentDescription = if (isChinese) "复制候选密码" else "Copy suggested password",
-                copiedContentDescription = if (isChinese) "已复制候选密码" else "Suggested password copied",
-                failureMessage = if (isChinese) "无法复制" else "Could not copy",
-                buttonSize = 36.dp,
-                touchSize = 40.dp,
-                filled = false
-            )
-        }
-
-        Text(
-            text = if (isChinese) "${spec.length} 位 · $groups" else "${spec.length} characters · $groups",
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.onSurfaceVariant
-        )
-
-        if (replacingExistingPassword) {
-            Text(
-                text = if (isChinese) {
-                    "请在网站或应用中完成改密后再保存记录。"
-                } else {
-                    "Change the password on the website or app before saving this record."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.warning
-            )
-        }
-
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(top = Spacing4),
-            verticalArrangement = Arrangement.spacedBy(Spacing8)
-        ) {
-            Button(
-                onClick = onUse,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
-                shape = RoundedCornerShape(Radius12),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.primary,
-                    contentColor = colors.onPrimary
-                )
-            ) {
-                Text(
-                    text = if (isChinese) "使用此密码" else "Use this password",
-                    fontWeight = FontWeight.W600
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Spacing8)
-            ) {
-                OutlinedButton(
-                    onClick = onRegenerate,
-                    modifier = Modifier.weight(1f).heightIn(min = 44.dp),
-                    shape = RoundedCornerShape(Radius12),
-                    border = BorderStroke(1.dp, colors.border),
-                    contentPadding = PaddingValues(horizontal = Spacing10, vertical = Spacing8)
-                ) {
-                    Text(
-                        text = if (isChinese) "换一个" else "Generate another",
-                        color = colors.onBackground
-                    )
-                }
-                TextButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.heightIn(min = 44.dp),
-                    contentPadding = PaddingValues(horizontal = Spacing14, vertical = Spacing8)
-                ) {
-                    Text(
-                        text = if (isChinese) "取消" else "Cancel",
-                        color = colors.onSurfaceVariant
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun editOutlinedTextFieldColors(themeColors: ThemeColors) = OutlinedTextFieldDefaults.colors(
-    focusedTextColor = themeColors.onBackground,
-    unfocusedTextColor = themeColors.onBackground,
-    focusedContainerColor = Color.Transparent,
-    unfocusedContainerColor = Color.Transparent,
-    focusedBorderColor = themeColors.primary,
-    unfocusedBorderColor = themeColors.border,
-    focusedLabelColor = themeColors.primary,
-    unfocusedLabelColor = themeColors.onSurfaceVariant,
-    focusedLeadingIconColor = themeColors.primary,
-    unfocusedLeadingIconColor = themeColors.muted,
-    focusedPlaceholderColor = themeColors.muted,
-    unfocusedPlaceholderColor = themeColors.muted,
-    cursorColor = themeColors.primary,
-    errorBorderColor = themeColors.error,
-    errorLabelColor = themeColors.error,
-    errorSupportingTextColor = themeColors.error
-)
-
-@Composable
-private fun EditPasswordHealthBar(
-    assessment: PasswordAssessment,
-    isZh: Boolean,
-    themeColors: ThemeColors
-) {
-    val touchInput = LocalInputModeManager.current.inputMode == InputMode.Touch
-    val (targetColor, targetProgress, label) = when {
-        !assessment.isWeak -> Triple(
-            themeColors.success,
-            1f,
-            if (isZh) "密码健康良好" else "Good password health"
-        )
-        assessment.reasons.all { it == PasswordWeakReason.TOO_SHORT } -> Triple(
-            themeColors.warning,
-            0.55f,
-            assessment.reasons.joinToString(if (isZh) " · " else " / ") { it.healthDescription(isZh) }
-        )
-        else -> Triple(
-            themeColors.error,
-            0.3f,
-            assessment.reasons.joinToString(if (isZh) " · " else " / ") { it.healthDescription(isZh) }
-        )
-    }
-    val animDuration = if (touchInput) MotionDuration.Standard else 0
-    val animatedColor by animateColorAsState(
-        targetValue = targetColor,
-        animationSpec = tween(animDuration, easing = MotionEasing.EnterExit),
-        label = "pw_health_color"
-    )
-    val animatedProgress by animateFloatAsState(
-        targetValue = targetProgress,
-        animationSpec = tween(animDuration, easing = MotionEasing.EnterExit),
-        label = "pw_health_progress"
-    )
-
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(end = Spacing12, bottom = Spacing4),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing8)
-    ) {
-        LinearProgressIndicator(
-            progress = { animatedProgress },
-            color = animatedColor,
-            trackColor = themeColors.surfaceVariant,
-            modifier = Modifier
-                .width(48.dp)
-                .height(4.dp)
-                .clip(RoundedCornerShape(2.dp))
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = animatedColor
-        )
-    }
-}

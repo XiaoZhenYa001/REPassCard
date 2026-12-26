@@ -1,6 +1,7 @@
 package com.example.passcard.ui
 
 import com.example.passcard.data.PasswordSearch
+import com.example.passcard.data.SearchMatch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,8 +35,10 @@ internal fun <T> Flow<T>.readStates(): Flow<DataReadState<T>> = flow {
 }
 
 data class HomeReadState(
-    val query: PasswordSearch = PasswordSearch(), val category: String? = null,
-    val result: DataReadState<List<PasswordItem>> = DataReadState()
+    val query: PasswordSearch = PasswordSearch(),
+    val category: String? = null,
+    val result: DataReadState<List<PasswordItem>> = DataReadState(),
+    val matches: Map<String, SearchMatch> = emptyMap()
 ) {
     fun isLoadingFor(query: PasswordSearch, category: String?): Boolean =
         result.isLoading || !matches(query, category)
@@ -45,6 +48,9 @@ data class HomeReadState(
 
     fun passwordsFor(query: PasswordSearch, category: String?): List<PasswordItem> =
         if (matches(query, category)) result.data.orEmpty() else emptyList()
+
+    fun matchesFor(query: PasswordSearch, category: String?): Map<String, SearchMatch> =
+        if (matches(query, category)) matches else emptyMap()
 
     private fun matches(query: PasswordSearch, category: String?): Boolean =
         this.query == query && this.category == category

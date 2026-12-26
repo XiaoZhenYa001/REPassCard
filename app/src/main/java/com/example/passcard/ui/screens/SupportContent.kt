@@ -124,7 +124,7 @@ fun HelpContent(
             HelpEntry("查看密码", "在密码列表中点击任意条目，查看或进入编辑详情。", Icons.Outlined.Visibility, IconBgBlue),
             HelpEntry("复制密码", "点击列表右侧的复制按钮，或在详情中复制密码。空密码不会触发复制。", Icons.Outlined.ContentCopy, IconBgGreen),
             HelpEntry("编辑密码", "进入条目后修改名称、账号、密码、分类和备注。", Icons.Outlined.Edit, IconBgOrange),
-            HelpEntry("删除密码", "在编辑页面使用删除操作移除不再需要的记录。", Icons.Outlined.Delete, IconBgRed),
+            HelpEntry("删除密码", "删除的记录会先移入回收站并保留 30 天，可在「设置 → 回收站」中恢复或彻底清除。", Icons.Outlined.Delete, IconBgRed),
             HelpEntry("分类管理", "在编辑页选择或添加分类。搜索与分类可同时使用；未分类条目也可单独筛选。", Icons.Outlined.Category, IconBgCyan),
             HelpEntry("主题切换", "在设置中选择浅色、深色或跟随系统。", Icons.Outlined.DarkMode, IconBgGray)
         )
@@ -134,7 +134,7 @@ fun HelpContent(
             HelpEntry("View Password", "Tap any password item to view or edit details.", Icons.Outlined.Visibility, IconBgBlue),
             HelpEntry("Copy Password", "Tap the copy button on a list item or copy in details. Empty passwords cannot be copied.", Icons.Outlined.ContentCopy, IconBgGreen),
             HelpEntry("Edit Password", "Open an item to edit name, account, password, category, and notes.", Icons.Outlined.Edit, IconBgOrange),
-            HelpEntry("Delete Password", "Use delete on the edit page to remove a record.", Icons.Outlined.Delete, IconBgRed),
+            HelpEntry("Delete Password", "Deleted records move to Trash for 30 days and can be restored or permanently removed in Settings → Trash.", Icons.Outlined.Delete, IconBgRed),
             HelpEntry("Categories", "Choose or add a category in the editor. Combine search with category filters, including Uncategorized.", Icons.Outlined.Category, IconBgCyan),
             HelpEntry("Theme", "Choose light, dark, or system theme in settings.", Icons.Outlined.DarkMode, IconBgGray)
         )
@@ -191,29 +191,29 @@ fun SearchHelpContent(
         modifier = modifier
     ) {
         PrivacySection(
-            title = if (isZh) "搜索范围与排序" else "Search scope and order",
+            title = if (isZh) "搜索范围与相关性排序" else "Search scope and relevance",
             content = if (isZh) {
-                "搜索覆盖整个保险库，并保留当前分类筛选。首页展示部分结果，点击查看全部可继续浏览完整结果。内置分类支持中英文检索。普通搜索按名称、账号、手机号、邮箱、密码、分类、备注、网址排序。同一字段内优先完全匹配，其次开头匹配，最后包含匹配。"
+                "搜索覆盖整个保险库并保留当前分类筛选，结果按相关性自动排序。字段权重依次为名称、网址域名、账号/邮箱/手机、分类、自定义字段与备注；同一字段内优先完全匹配、开头匹配和词边界匹配，支持空格多词组合、英文缩写、轻度拼写容错以及中文拼音/首字母检索（Android 10 及以上）。置顶记录在同相关性下优先显示。"
             } else {
-                "Search covers your entire vault within the selected category. View all opens the full results. Built-in categories support Chinese and English search. Results rank by name, username, phone, email, password, category, note, and website. Exact matches precede prefix and contains matches."
+                "Search covers your entire vault within the selected category and ranks results by relevance across name, website domain, account/email/phone, category, custom fields, and notes. Exact, prefix, and word-boundary matches rank highest, with support for multi-word queries, acronyms, light typo tolerance, and Chinese Pinyin on Android 10+. Pinned items break ties within the same relevance tier."
             },
             themeColors = themeColors
         )
         PrivacySection(
             title = if (isZh) "字段检索" else "Field Search",
             content = if (isZh) {
-                "点击搜索框展开名称、账号、邮箱、网址或备注标签即可限定搜索范围。再次点击已选标签可以移除。也可以用 /t 字段 关键词 查找其他字段，例如 /t 手机 138 或 /t 分类 工作。"
+                "点击搜索框展开名称、账号、邮箱、网址或备注标签即可限定搜索范围，再次点击已选标签可以移除。也可以用 /t 字段 关键词 查找其他字段，例如 /t 手机 138、/t 分类 工作 或 /t 密码 关键词。"
             } else {
-                "Tap the search box to reveal Name, Account, Email, Website, or Note chips to narrow your search. Tap a selected chip again to remove it. You can also use /t field keyword for any field, such as /t phone 138 or /t category Work."
+                "Tap the search box to reveal Name, Account, Email, Website, or Note chips to narrow your search. Tap a selected chip again to remove it. You can also use /t field keyword for any field, such as /t phone 138, /t category Work, or /t password keyword."
             },
             themeColors = themeColors
         )
         PrivacySection(
-            title = if (isZh) "隐私提醒" else "Privacy Note",
+            title = if (isZh) "隐私保护" else "Privacy Protection",
             content = if (isZh) {
-                "支持按密码字段检索，但列表不会因为搜索结果额外明文展示密码内容；需要查看或修改时再进入条目详情。"
+                "为避免意外暴露密码片段，全局搜索不会匹配密码明文；仅在使用 /t 密码 关键词 限定密码范围时才会检索，且列表只提示“匹配密码”，不会额外明文展示密码或自定义字段内容。"
             } else {
-                "Password-field search is supported, but the list does not reveal matching password text. Open the item when you need details or editing."
+                "To avoid exposing password fragments, global search excludes plaintext passwords. Password matching only runs when explicitly scoped with /t password keyword, and results only show a generic match hint without revealing password or custom field values."
             },
             themeColors = themeColors
         )

@@ -1,10 +1,12 @@
 package com.example.passcard.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateOffsetAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -31,6 +33,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -41,7 +44,12 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.util.lerp
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.InputMode
@@ -68,13 +76,43 @@ enum class TabItem { HOME, SECURITY, CLOUD, SETTINGS }
 
 private data class TabDisplay(val label: String, val selected: ImageVector, val unselected: ImageVector)
 
+internal fun interpolateTabCapsuleBounds(
+    pagePosition: Float,
+    tabBounds: Map<TabItem, Rect>,
+    fallbackTab: TabItem
+): Rect? {
+    val entries = TabItem.entries
+    if (entries.isEmpty()) return null
+    val clamped = pagePosition.coerceIn(0f, entries.lastIndex.toFloat())
+    val lowerIndex = floor(clamped).toInt().coerceIn(0, entries.lastIndex)
+    val upperIndex = ceil(clamped).toInt().coerceIn(0, entries.lastIndex)
+    val from = tabBounds[entries[lowerIndex]]
+    val to = tabBounds[entries[upperIndex]]
+    if (from != null && to != null) {
+        val fraction = (clamped - lowerIndex).coerceIn(0f, 1f)
+        return Rect(
+            left = lerp(from.left, to.left, fraction),
+            top = lerp(from.top, to.top, fraction),
+            right = lerp(from.right, to.right, fraction),
+            bottom = lerp(from.bottom, to.bottom, fraction)
+        )
+    }
+    return from ?: to ?: tabBounds[fallbackTab]
+}
+
+internal fun tabSelectionFraction(tab: TabItem, pagePosition: Float): Float {
+    val clamped = pagePosition.coerceIn(0f, TabItem.entries.lastIndex.toFloat())
+    return (1f - abs(clamped - tab.ordinal)).coerceIn(0f, 1f)
+}
+
 @Composable
 fun TabBar(
     selectedTab: TabItem,
     isChinese: Boolean,
     onTabSelected: (TabItem) -> Unit,
     onAddClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    pagePosition: (() -> Float)? = null
 ) {
     val themeColors = LocalThemeColors.current
     val haptic = LocalHapticFeedback.current
@@ -114,11 +152,13 @@ fun TabBar(
         val bar = barCoordinates?.takeIf { it.isAttached } ?: return
         tabCoordinates.forEach { (tab, coordinates) ->
             if (coordinates.isAttached) {
-                tabBounds[tab] = bar.localBoundingBoxOf(coordinates, clipBounds = false)
+                val next = bar.localBoundingBoxOf(coordinates, clipBounds = false)
+                if (tabBounds[tab] != next) tabBounds[tab] = next
             }
         }
         addCoordinates?.takeIf { it.isAttached }?.let { coordinates ->
-            addBounds = bar.localBoundingBoxOf(coordinates, clipBounds = false)
+            val next = bar.localBoundingBoxOf(coordinates, clipBounds = false)
+            if (addBounds != next) addBounds = next
         }
     }
 
@@ -153,9 +193,13 @@ fun TabBar(
             val display = tabs.getValue(tab)
             key(tab) {
                 IOSTabButton(
+                    tab = tab,
                     selected = selectedTab == tab,
                     onClick = {
-                        if (selectedTab != tab) {
+                        val settledOnThisTab = pagePosition?.let {
+                            abs(it() - tab.ordinal) < 0.01f
+                        } ?: (selectedTab == tab)
+                        if (!settledOnThisTab) {
                             view.playPassCardClick()
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onTabSelected(tab)
@@ -171,7 +215,8 @@ fun TabBar(
                     onPositioned = { recordTabBounds(tab, it) },
                     modifier = tabModifier,
                     compact = twoRows,
-                    labelBesideIcon = labelsBesideIcons
+                    labelBesideIcon = labelsBesideIcons,
+                    pagePosition = pagePosition
                 )
             }
         }
@@ -186,6 +231,7 @@ fun TabBar(
                 )
                 .clip(RoundedCornerShape(35.dp))
                 .background(themeColors.tabBarBackground)
+                .border(0.75.dp, themeColors.tabBarBorder, RoundedCornerShape(35.dp))
                 .onGloballyPositioned { coordinates ->
                     barCoordinates = coordinates
                     updateBounds()
@@ -210,35 +256,66 @@ fun TabBar(
         ) {
             val selectedBounds = tabBounds[selectedTab]
             val centerBounds = addBounds
-            if (selectedBounds != null) {
-                val capsuleOffset = animateOffsetAsState(
-                    targetValue = selectedBounds.topLeft,
-                    animationSpec = tween(navigationDuration, easing = MotionEasing.Drawer),
-                    label = "navigation_capsule"
-                )
-                // Clip only the indicator layer, keeping the add button outside selection motion.
-                Box(
-                    Modifier.matchParentSize().then(if (centerBounds == null) Modifier else Modifier.drawWithCache {
+            // Clip only the indicator layer, keeping the add button outside selection motion.
+            val indicatorClipModifier = Modifier
+                .matchParentSize()
+                .then(
+                    if (centerBounds == null) Modifier else Modifier.drawWithCache {
                         val indicatorClip = Path().apply {
                             fillType = PathFillType.EvenOdd
                             addRect(Rect(Offset.Zero, size))
                             addRect(Rect(centerBounds.left, 0f, centerBounds.right, size.height))
                         }
                         onDrawWithContent { clipPath(indicatorClip) { this@onDrawWithContent.drawContent() } }
-                    }),
+                    }
+                )
+            if (pagePosition != null) {
+                if (tabBounds.isNotEmpty()) {
+                    Box(
+                        indicatorClipModifier.drawBehind {
+                            val rect = interpolateTabCapsuleBounds(
+                                pagePosition = pagePosition(),
+                                tabBounds = tabBounds,
+                                fallbackTab = selectedTab
+                            ) ?: return@drawBehind
+                            val radius = Radius20.toPx()
+                            drawRoundRect(
+                                color = themeColors.primaryLight,
+                                topLeft = rect.topLeft,
+                                size = rect.size,
+                                cornerRadius = CornerRadius(radius, radius)
+                            )
+                        }
+                    )
+                }
+            } else if (selectedBounds != null) {
+                val capsuleOffset = animateOffsetAsState(
+                    targetValue = selectedBounds.topLeft,
+                    animationSpec = tween(navigationDuration, easing = MotionEasing.Drawer),
+                    label = "navigation_capsule"
+                )
+                val capsuleWidth = animateDpAsState(
+                    targetValue = with(density) { selectedBounds.width.toDp() },
+                    animationSpec = tween(navigationDuration, easing = MotionEasing.Drawer),
+                    label = "navigation_capsule_width"
+                )
+                val capsuleHeight = animateDpAsState(
+                    targetValue = with(density) { selectedBounds.height.toDp() },
+                    animationSpec = tween(navigationDuration, easing = MotionEasing.Drawer),
+                    label = "navigation_capsule_height"
+                )
+                Box(
+                    indicatorClipModifier,
                     contentAlignment = AbsoluteAlignment.TopLeft
                 ) {
                     Box(
                         Modifier
-                            .size(
-                                width = with(density) { selectedBounds.width.toDp() },
-                                height = with(density) { selectedBounds.height.toDp() }
-                            )
+                            .size(width = capsuleWidth.value, height = capsuleHeight.value)
                             .graphicsLayer {
                                 translationX = capsuleOffset.value.x
                                 translationY = capsuleOffset.value.y
                             }
-                            .background(themeColors.primaryLight, RoundedCornerShape(20.dp))
+                            .background(themeColors.primaryLight, cachedRoundedShape(Radius20))
                     )
                 }
             }
@@ -272,6 +349,7 @@ fun TabBar(
 
 @Composable
 private fun IOSTabButton(
+    tab: TabItem,
     selected: Boolean,
     onClick: () -> Unit,
     selectedIcon: ImageVector,
@@ -284,54 +362,52 @@ private fun IOSTabButton(
     onPositioned: (LayoutCoordinates) -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
-    labelBesideIcon: Boolean = false
+    labelBesideIcon: Boolean = false,
+    pagePosition: (() -> Float)? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val tintColor = animateColorAsState(
-        targetValue = if (selected) activeColor else inactiveColor,
-        animationSpec = tween(
-            if (animateSelection) MotionDuration.Navigation else 0,
-            easing = MotionEasing.Drawer
-        ),
-        label = "navigation_tint"
-    )
+    val tint: Color
+    val showFilledIcon: Boolean
+    if (pagePosition != null) {
+        val fraction by remember(tab, pagePosition) {
+            derivedStateOf { tabSelectionFraction(tab, pagePosition()) }
+        }
+        tint = lerp(inactiveColor, activeColor, fraction)
+        showFilledIcon = fraction >= 0.5f
+    } else {
+        val tintColor = animateColorAsState(
+            targetValue = if (selected) activeColor else inactiveColor,
+            animationSpec = tween(
+                if (animateSelection) MotionDuration.Navigation else 0,
+                easing = MotionEasing.Drawer
+            ),
+            label = "navigation_tint"
+        )
+        tint = tintColor.value
+        showFilledIcon = selected
+    }
 
     Column(
         modifier = modifier
             .fillMaxHeight()
             .padding(vertical = if (compact) 4.dp else 8.dp, horizontal = 2.dp)
             .onGloballyPositioned(onPositioned)
-            .clip(RoundedCornerShape(20.dp))
+            .clip(cachedRoundedShape(Radius20))
             .semantics { this.selected = selected }
             .clickable(
                 role = Role.Tab,
                 interactionSource = interactionSource,
                 indication = null
             ) { onClick() }
-            .padding(vertical = 4.dp)
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                val canvas = drawContext.canvas.nativeCanvas
-                // Compose 1.6 ignores Offscreen for software View.draw at alpha=1.
-                // Isolate this small glyph layer explicitly so SrcIn cannot tint the bar.
-                val saved = if (!canvas.isHardwareAccelerated) {
-                    canvas.saveLayer(0f, 0f, size.width, size.height, null)
-                } else -1
-                try {
-                    drawContent()
-                    drawRect(color = tintColor.value, blendMode = BlendMode.SrcIn)
-                } finally {
-                    if (saved >= 0) canvas.restoreToCount(saved)
-                }
-            },
+            .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         val icon: @Composable () -> Unit = {
             Icon(
-                imageVector = if (selected) selectedIcon else unselectedIcon,
+                imageVector = if (showFilledIcon) selectedIcon else unselectedIcon,
                 contentDescription = null,
-                tint = Color.White,
+                tint = tint,
                 modifier = Modifier.size(22.dp)
             )
         }
@@ -341,7 +417,7 @@ private fun IOSTabButton(
                 style = labelStyle,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                color = Color.White
+                color = tint
             )
         }
         if (labelBesideIcon) {

@@ -3,6 +3,7 @@ package com.example.passcard.ui.screens
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.mutableStateOf
 import com.example.passcard.data.PasswordSearch
+import com.example.passcard.data.PasswordSortOrder
 import com.example.passcard.ui.components.TabItem
 import com.example.passcard.util.ImportIssue
 
@@ -11,11 +12,13 @@ class MainNavigationState {
     val uiState = mutableStateOf(MainUiState())
     val allPasswordsSearchQuery = mutableStateOf(PasswordSearch())
     val allPasswordsCategory = mutableStateOf<String?>(null)
+    val allPasswordsSortOrder = mutableStateOf(PasswordSortOrder.UPDATED_DESC)
 
     fun clear() {
         uiState.value = MainUiState()
         allPasswordsSearchQuery.value = PasswordSearch()
         allPasswordsCategory.value = null
+        allPasswordsSortOrder.value = PasswordSortOrder.UPDATED_DESC
     }
 }
 
@@ -35,7 +38,8 @@ data class MainUiState(
     val fileOperationStage: FileOperationStage? = null,
     val selectedCategory: String? = null,
     val searchQuery: PasswordSearch = PasswordSearch(),
-    val showExportFormatPicker: Boolean = false
+    val showExportFormatPicker: Boolean = false,
+    val exportTargetIds: Set<String>? = null
 ) {
     val isImportBusy: Boolean
         get() = fileOperationStage == FileOperationStage.PARSING_IMPORT ||
@@ -61,6 +65,7 @@ sealed interface MainRoute {
     data object About : MainRoute
     data object MasterPasswordSetup : MainRoute
     data object RandomPasswordSettings : MainRoute
+    data object Trash : MainRoute
     data object WeakPasswords : MainRoute
     data object ReusedPasswords : MainRoute
 }

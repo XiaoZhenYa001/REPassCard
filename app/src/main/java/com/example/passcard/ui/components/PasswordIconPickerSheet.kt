@@ -96,7 +96,8 @@ fun PasswordIconPickerSheet(
     onLocalImageClick: (LocalIconImage) -> Unit,
     onUploadClick: () -> Unit,
     onDismiss: () -> Unit,
-    onConfirm: () -> Unit
+    onConfirm: () -> Unit,
+    onUploadDocumentClick: (() -> Unit)? = null
 ) {
     val themeColors = LocalThemeColors.current
     val isZh = currentLanguage == AppLanguage.CHINESE
@@ -286,6 +287,20 @@ fun PasswordIconPickerSheet(
                             }
                             Spacer(Modifier.size(Spacing8))
                             Text(if (isZh) "上传图片" else "Upload Image", fontWeight = FontWeight.W600)
+                        }
+                        if (onUploadDocumentClick != null) {
+                            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                TextButton(
+                                    onClick = onUploadDocumentClick,
+                                    enabled = canChoose
+                                ) {
+                                    Text(
+                                        text = if (isZh) "从文件选择 SVG 或图片" else "Pick SVG or image file",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = themeColors.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
                     }
                     items(imageOptions, key = { "image:${it.uriString}" }, contentType = { "icon" }) { image ->

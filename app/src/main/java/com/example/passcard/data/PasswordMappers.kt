@@ -21,7 +21,9 @@ internal fun PasswordEntity.toPasswordItem(): PasswordItem {
         deletedAt = deletedAt,
         website = website,
         linkedAccountId = linkedAccountId,
-        customFields = CustomFieldsCodec.decode(customFieldsJson)
+        customFields = CustomFieldsCodec.decode(customFieldsJson),
+        isPinned = isPinned,
+        passwordHistory = PasswordHistoryCodec.decode(passwordHistoryJson)
     )
 }
 
@@ -44,6 +46,8 @@ internal fun PasswordItem.toPasswordEntity(): PasswordEntity {
         deletedAt = deletedAt,
         website = website,
         linkedAccountId = linkedAccountId,
-        customFieldsJson = CustomFieldsCodec.encode(customFields)
+        customFieldsJson = CustomFieldsCodec.encode(customFields),
+        isPinned = isPinned,
+        passwordHistoryJson = PasswordHistoryCodec.encode(passwordHistory)
     )
 }

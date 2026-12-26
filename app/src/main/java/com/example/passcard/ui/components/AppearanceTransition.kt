@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -34,20 +35,29 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path as ComposePath
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.example.passcard.ui.theme.MotionDuration
 import com.example.passcard.ui.theme.MotionEasing
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
@@ -72,6 +82,9 @@ class AppearanceTransitionController internal constructor() {
     private var generation = 0L
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val mask = AndroidPath()
+    private val composeMask = ComposePath()
+    private var gpuCaptureHook: Pair<CoroutineScope, suspend () -> ImageBitmap?>? = null
+    private var captureInFlight = false
 
     @MainThread
     fun requestTheme(originInWindow: Offset, action: () -> Unit) {
@@ -97,6 +110,7 @@ class AppearanceTransitionController internal constructor() {
     @MainThread
     fun clear() {
         generation++
+        captureInFlight = false
         stopAnimator()
         // RenderThread may still reference a queued frame. Release it, never recycle it here.
         frame = null
@@ -104,15 +118,24 @@ class AppearanceTransitionController internal constructor() {
         progress = 1f
     }
 
-    internal fun attach(owner: Any, view: View, enabled: Boolean, resumed: Boolean) {
+    internal fun attach(
+        owner: Any,
+        view: View,
+        enabled: Boolean,
+        resumed: Boolean,
+        scope: CoroutineScope? = null,
+        gpuCapture: (suspend () -> ImageBitmap?)? = null
+    ) {
         clear()
         binding = HostBinding(owner, view, enabled = enabled, resumed = resumed)
+        gpuCaptureHook = if (scope != null && gpuCapture != null) scope to gpuCapture else null
     }
 
     internal fun detach(owner: Any) {
         if (binding?.owner !== owner) return
         clear()
         binding = null
+        gpuCaptureHook = null
     }
 
     internal fun setEnabled(owner: Any, enabled: Boolean) {
@@ -129,7 +152,11 @@ class AppearanceTransitionController internal constructor() {
 
     internal fun updateBounds(owner: Any, bounds: Rect) {
         val host = binding?.takeIf { it.owner === owner } ?: return
-        if (host.bounds?.size != bounds.size) clear()
+        val previous = host.bounds
+        // Avoid aborting an active theme/language reveal on minor IME vertical resizes.
+        if (previous != null && abs(previous.width - bounds.width) > 1f) {
+            clear()
+        }
         host.bounds = bounds
     }
 
@@ -145,6 +172,33 @@ class AppearanceTransitionController internal constructor() {
         val current = frame ?: return
         val fraction = progress.coerceIn(0f, 1f)
         if (fraction >= 1f) return
+        val gpuBitmap = current.gpuBitmap
+        if (gpuBitmap != null) {
+            if (current.motion == AppearanceMotion.THEME) {
+                val origin = Offset(current.origin.x * scope.size.width, current.origin.y * scope.size.height)
+                composeMask.reset()
+                composeMask.addOval(
+                    Rect(
+                        center = origin,
+                        radius = appearanceRevealRadius(origin, scope.size) * fraction
+                    )
+                )
+                scope.clipPath(composeMask, clipOp = ClipOp.Difference) {
+                    drawImage(
+                        image = gpuBitmap,
+                        dstSize = IntSize(scope.size.width.roundToInt().coerceAtLeast(1), scope.size.height.roundToInt().coerceAtLeast(1))
+                    )
+                }
+            } else {
+                scope.drawImage(
+                    image = gpuBitmap,
+                    dstSize = IntSize(scope.size.width.roundToInt().coerceAtLeast(1), scope.size.height.roundToInt().coerceAtLeast(1)),
+                    alpha = (1f - fraction).coerceIn(0f, 1f)
+                )
+            }
+            return
+        }
+        val softwareBitmap = current.bitmap ?: return
         val canvas = scope.drawContext.canvas.nativeCanvas
         val saved = canvas.save()
         try {
@@ -158,7 +212,7 @@ class AppearanceTransitionController internal constructor() {
             } else {
                 paint.alpha = ((1f - fraction) * 255).roundToInt().coerceIn(0, 255)
             }
-            canvas.drawBitmap(current.bitmap, null, RectF(0f, 0f, scope.size.width, scope.size.height), paint)
+            canvas.drawBitmap(softwareBitmap, null, RectF(0f, 0f, scope.size.width, scope.size.height), paint)
         } finally {
             canvas.restoreToCount(saved)
         }
@@ -174,12 +228,59 @@ class AppearanceTransitionController internal constructor() {
         // Frequent navigation moves the one live page, without rasterizing a snapshot
         // of the whole Activity on the click thread.
         val navigation = motion == AppearanceMotion.NAVIGATION
+        val hook = if (!navigation) gpuCaptureHook else null
+        if (hook != null && !captureInFlight) {
+            val (scope, captureGpu) = hook
+            val wasBlocking = blocksContentInput()
+            val expectedGen = generation
+            captureInFlight = true
+            scope.launch {
+                val gpuImage = try {
+                    captureGpu()
+                } catch (_: Throwable) {
+                    null
+                } finally {
+                    captureInFlight = false
+                }
+                if (binding !== host || generation != expectedGen || !host.enabled || !host.resumed) {
+                    action()
+                    return@launch
+                }
+                val resolved = if (gpuImage != null) {
+                    AppearanceFrame(
+                        bitmap = null,
+                        gpuBitmap = gpuImage,
+                        motion = motion,
+                        origin = host.bounds?.let { appearanceOriginInBounds(origin, it, Size(1f, 1f)) }
+                            ?: Offset(0.5f, 0.5f),
+                        blocksInput = motion != AppearanceMotion.THEME || wasBlocking
+                    )
+                } else {
+                    capture(host, motion, origin)?.copy(
+                        blocksInput = motion != AppearanceMotion.THEME || wasBlocking
+                    )
+                }
+                startTransition(navigation = false, initialProgress = 0f, direction = 0, motion = motion, captured = resolved, action = action)
+            }
+            return
+        }
         // Appearance changes capture before cancelling to retain an interrupted frame.
         val wasBlocking = blocksContentInput()
         val initialProgress = if (navigation && navigationDirection != 0) progress else 0f
         val captured = if (navigation) null else capture(host, motion, origin)?.copy(
             blocksInput = motion != AppearanceMotion.THEME || wasBlocking
         )
+        startTransition(navigation, initialProgress, direction, motion, captured, action)
+    }
+
+    private fun startTransition(
+        navigation: Boolean,
+        initialProgress: Float,
+        direction: Int,
+        motion: AppearanceMotion,
+        captured: AppearanceFrame?,
+        action: () -> Unit
+    ) {
         generation++
         val requestGeneration = generation
         stopAnimator()
@@ -268,10 +369,11 @@ class AppearanceTransitionController internal constructor() {
     )
 
     private data class AppearanceFrame(
-        val bitmap: Bitmap,
+        val bitmap: Bitmap?,
         val motion: AppearanceMotion,
         val origin: Offset,
-        val blocksInput: Boolean = false
+        val blocksInput: Boolean = false,
+        val gpuBitmap: ImageBitmap? = null
     )
 }
 
@@ -287,8 +389,21 @@ fun AppearanceTransitionHost(
     val view = LocalView.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val owner = remember { Any() }
-    DisposableEffect(controller, view, lifecycle, owner) {
-        controller.attach(owner, view, enabled, lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    val scope = rememberCoroutineScope()
+    val contentLayer = rememberGraphicsLayer()
+    DisposableEffect(controller, view, lifecycle, owner, scope, contentLayer) {
+        controller.attach(
+            owner = owner,
+            view = view,
+            enabled = enabled,
+            resumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+            scope = scope,
+            gpuCapture = if (provideController) {
+                { contentLayer.toImageBitmap() }
+            } else {
+                null
+            }
+        )
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> controller.setResumed(owner, true)
@@ -331,11 +446,26 @@ fun AppearanceTransitionHost(
                     if (enabled) controller.drawOldFrame(this)
                 }
         ) {
-            Box(Modifier.graphicsLayer {
-                // Keep the viewport opaque. Fading the entire page creates a large
-                // offscreen surface; navigation only moves its cached display list.
-                translationX = if (enabled) controller.incomingTranslationX(density) else 0f
-            }) { content() }
+            Box(
+                Modifier
+                    .graphicsLayer {
+                        // Keep the viewport opaque. Fading the entire page creates a large
+                        // offscreen surface; navigation only moves its cached display list.
+                        translationX = if (enabled) controller.incomingTranslationX(density) else 0f
+                    }
+                    .then(
+                        if (provideController) {
+                            Modifier.drawWithContent {
+                                contentLayer.record {
+                                    this@drawWithContent.drawContent()
+                                }
+                                drawLayer(contentLayer)
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
+            ) { content() }
         }
     }
     if (provideController) {

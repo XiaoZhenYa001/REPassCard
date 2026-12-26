@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.passcard.data.PasswordSecurityStats
+import com.example.passcard.ui.components.LocalBottomBarInset
 import com.example.passcard.ui.components.PressableScale
 import com.example.passcard.ui.components.SectionTitle
 import com.example.passcard.ui.components.SecurityOperationState
@@ -90,13 +91,19 @@ fun SecurityContent(
             if (stats.passwordlessCount > 0) " ${stats.passwordlessCount} records without a password are excluded." else ""
     }
 
+    val bottomBarInset = LocalBottomBarInset.current
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(themeColors.background)
             .statusBarsPadding()
             .verticalScroll(scrollState)
-            .padding(horizontal = Spacing20, vertical = Spacing20),
+            .padding(
+                start = Spacing20,
+                end = Spacing20,
+                top = Spacing20,
+                bottom = Spacing20 + bottomBarInset
+            ),
         verticalArrangement = Arrangement.spacedBy(Spacing24)
     ) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -120,7 +127,10 @@ fun SecurityContent(
             description = scoreDesc,
             currentLanguage = currentLanguage,
             hasPasswords = stats.hasScore,
-            localNotice = localNotice
+            localNotice = localNotice,
+            totalCount = (stats.totalCount - stats.passwordlessCount).coerceAtLeast(0),
+            weakCount = stats.weakCount,
+            reusedCount = stats.reusedCount
         )
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val singleColumn = maxWidth < 240.dp * LocalDensity.current.fontScale

@@ -69,10 +69,10 @@ val TabInactive = Color(0xFF657187)
 val TabInactiveDark = Color(0xFF98A5BD)
 val TabActive = Primary
 val TabActiveDark = PrimaryDarkMode
-val TabBarBackground = Color(0xF5FFFFFF)
-val TabBarBackgroundDark = Color(0xF51C2330)
-val TabBarBorder = Color(0x12536078)
-val TabBarBorderDark = Color(0x2691A0BD)
+val TabBarBackground = Color(0xE8FFFFFF)
+val TabBarBackgroundDark = Color(0xDE1C2330)
+val TabBarBorder = Color(0x1F536078)
+val TabBarBorderDark = Color(0x3391A0BD)
 val AddButtonGradientEnd = PrimaryGradEnd
 
 // Text aliases used by older components

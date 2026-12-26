@@ -18,6 +18,7 @@ import android.provider.OpenableColumns
 import android.util.LruCache
 import androidx.annotation.RequiresApi
 import com.caverock.androidsvg.SVG
+import com.example.passcard.crypto.VaultIconFiles
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
@@ -41,7 +42,8 @@ data class LocalIconImage(
     val mimeType: String
 ) {
     val uriString: String = uri.toString()
-    val isOptimized: Boolean = name.startsWith("icon_") && name.endsWith(".webp", ignoreCase = true)
+    val isOptimized: Boolean = name.startsWith("icon_") &&
+        (name.endsWith(".webp", ignoreCase = true) || name.endsWith(".bin", ignoreCase = true))
 }
 
 data class IconStorageResult(
@@ -68,25 +70,13 @@ object PasswordIconStorage {
         }
     }
 
-    fun requiredReadPermissions(): Array<String> {
-        return when {
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> arrayOf(
-                Manifest.permission.READ_MEDIA_IMAGES,
-                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
-            )
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> arrayOf(
-                Manifest.permission.READ_MEDIA_IMAGES
-            )
-            else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-        }
-    }
+    fun requiredReadPermissions(): Array<String> = emptyArray()
 
     fun ensureImageFolder(context: Context): Result<Unit> {
         return runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ensureMediaStoreFolder(context)
-            } else {
-                legacyImageDirectory().mkdirs()
+            val dir = privateIconsDirectory(context)
+            if (!dir.isDirectory && !dir.mkdirs()) {
+                throw IllegalStateException("无法创建应用私有图标目录。")
             }
         }
     }
@@ -94,31 +84,40 @@ object PasswordIconStorage {
     fun listLocalImages(context: Context): Result<List<LocalIconImage>> {
         return runCatching {
             ensureImageFolder(context).getOrThrow()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                listMediaStoreImages(context)
-            } else {
-                listLegacyImages()
-            }
+            val privateList = listPrivateImages(context)
+            val legacyList = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    listMediaStoreImages(context)
+                } else {
+                    listLegacyImages()
+                }
+            }.getOrDefault(emptyList())
+            (privateList + legacyList).distinctBy { it.uriString }
         }
     }
 
     fun importPickedIcon(context: Context, sourceUri: Uri): Result<IconStorageResult> {
-        return createCompressedIcon(context, sourceUri, nextIconFileName())
+        return createCompressedIcon(context, sourceUri)
     }
 
     fun optimizeLibraryImage(context: Context, image: LocalIconImage): Result<IconStorageResult> {
-        if (image.isOptimized && image.sizeBytes in 1..512_000) {
+        val isPrivate = isInPrivateIconsDirectory(context, image.uri)
+        if (isPrivate && image.isOptimized && image.sizeBytes in 1..512_000) {
             return Result.success(IconStorageResult(image.uri, image.name))
         }
 
-        return createCompressedIcon(context, image.uri, nextIconFileName()).map { result ->
-            val deleteResult = deleteUri(context, image.uri)
-            if (deleteResult.isSuccess) {
+        return createCompressedIcon(context, image.uri).map { result ->
+            if (image.uriString == result.uriString) {
                 result
             } else {
-                result.copy(
-                    warning = "已使用优化后的图片，但原图片删除失败：${deleteResult.exceptionOrNull()?.message ?: "可能没有删除权限"}"
-                )
+                val deleteResult = deleteUri(context, image.uri)
+                if (deleteResult.isSuccess) {
+                    result
+                } else {
+                    result.copy(
+                        warning = "已迁入应用私有图标目录，但旧公共图片未能删除：${deleteResult.exceptionOrNull()?.message ?: "可能没有删除权限"}"
+                    )
+                }
             }
         }
     }
@@ -145,8 +144,7 @@ object PasswordIconStorage {
 
     private fun createCompressedIcon(
         context: Context,
-        sourceUri: Uri,
-        fileName: String
+        sourceUri: Uri
     ): Result<IconStorageResult> {
         return runCatching {
             val bitmap = try {
@@ -156,7 +154,8 @@ object PasswordIconStorage {
             } ?: throw IllegalArgumentException("无法读取该图片：文件可能不是图片，或格式暂不受支持。")
 
             val bytes = compressBitmap(bitmap).getOrThrow()
-            saveCompressedBytes(context, fileName, bytes).getOrThrow()
+            val stored = VaultIconFiles(privateIconsDirectory(context)).store(bytes)
+            IconStorageResult(Uri.fromFile(stored), stored.name)
         }
     }
 
@@ -482,10 +481,43 @@ object PasswordIconStorage {
         return uri.lastPathSegment.orEmpty()
     }
 
+    private fun listPrivateImages(context: Context): List<LocalIconImage> {
+        val dir = privateIconsDirectory(context)
+        if (!dir.isDirectory) return emptyList()
+        return dir.listFiles()
+            .orEmpty()
+            .filter { it.isFile && !it.name.startsWith(".") }
+            .sortedByDescending { it.lastModified() }
+            .map { file ->
+                LocalIconImage(
+                    uri = Uri.fromFile(file),
+                    name = file.name,
+                    sizeBytes = file.length(),
+                    mimeType = WEBP_MIME
+                )
+            }
+    }
+
+    private fun isInPrivateIconsDirectory(context: Context, uri: Uri): Boolean {
+        if (uri.scheme != "file") return false
+        val privateDir = runCatching { privateIconsDirectory(context).canonicalFile }.getOrNull() ?: return false
+        val file = runCatching { File(uri.path.orEmpty()).canonicalFile }.getOrNull() ?: return false
+        return file.parentFile == privateDir
+    }
+
+    private fun privateIconsDirectory(context: Context): File {
+        return File(context.applicationContext.filesDir, "vault-icons")
+    }
+
     private fun deleteUri(context: Context, uri: Uri): Result<Unit> {
         return runCatching {
             if (uri.scheme == "file") {
-                val file = File(uri.path.orEmpty())
+                val file = File(uri.path.orEmpty()).canonicalFile
+                val privateDir = privateIconsDirectory(context).canonicalFile
+                val legacyDir = legacyImageDirectory().canonicalFile
+                if (file.parentFile != privateDir && file.parentFile != legacyDir) {
+                    throw IllegalStateException("拒绝删除非本应用图标目录内的文件。")
+                }
                 if (file.exists() && !file.delete()) {
                     throw IllegalStateException("文件删除失败，请检查文件是否被占用或权限是否足够。")
                 }

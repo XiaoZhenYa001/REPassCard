@@ -9,6 +9,9 @@ import com.example.passcard.data.AppDatabase
 import com.example.passcard.data.PasswordRepository
 import com.example.passcard.data.PasswordHealthSnapshot
 import com.example.passcard.data.PasswordSearch
+import com.example.passcard.data.PasswordSortOrder
+import com.example.passcard.data.RankedPasswordItem
+import com.example.passcard.data.SearchMatch
 import com.example.passcard.ui.screens.PasswordItem
 import com.example.passcard.ui.screens.MainNavigationState
 import com.example.passcard.ui.screens.CloudOperationState
@@ -51,6 +54,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val allPasswordsSearchQuery = MutableStateFlow(PasswordSearch())
     private val homeCategory = MutableStateFlow<String?>(null)
     private val allPasswordsCategory = MutableStateFlow<String?>(null)
+    private val allPasswordsSortOrder = MutableStateFlow(PasswordSortOrder.UPDATED_DESC)
 
     private val debouncedHomeSearchQuery = homeSearchQuery
         .debounce { query -> if (query.keyword.isEmpty()) 0L else 250L }
@@ -64,13 +68,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         debouncedHomeSearchQuery, homeCategory, repositoryState.filterNotNull()
     ) { query, category, repository -> Triple(query, category, repository) }
         .flatMapLatest { (query, category, repository) ->
-            repository.getHomePasswords(query, category).readStates().map { HomeReadState(query, category, it) }
+            repository.getHomeRankedPasswords(query, category).readStates().map { readState ->
+                val ranked = readState.data
+                val itemsState = DataReadState(
+                    data = ranked?.map { it.item },
+                    isLoading = readState.isLoading,
+                    errorMessage = readState.errorMessage
+                )
+                val matchMap = ranked?.mapNotNull { entry ->
+                    entry.match?.let { entry.item.id to it }
+                }?.toMap().orEmpty()
+                HomeReadState(query, category, itemsState, matchMap)
+            }
         }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeReadState())
 
     val passwords: StateFlow<List<PasswordItem>> = combine(homeReadState, homeSearchQuery, homeCategory) { state, query, category ->
         state.passwordsFor(query, category)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val homeMatchHints: StateFlow<Map<String, SearchMatch>> = combine(homeReadState, homeSearchQuery, homeCategory) { state, query, category ->
+        state.matchesFor(query, category)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
     val isHomeLoading: StateFlow<Boolean> = combine(homeReadState, homeSearchQuery, homeCategory, repositoryState) { state, query, category, repository ->
         repository == null || state.isLoadingFor(query, category)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
@@ -81,23 +99,114 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val passwordCount: StateFlow<Int> = observeRepository("Password count failed", 0) { it.passwordCount }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
+    val trashedPasswords: StateFlow<List<PasswordItem>> = observeRepository("Trashed passwords failed", emptyList<PasswordItem>()) { it.trashedPasswords }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val trashedPasswordCount: StateFlow<Int> = observeRepository("Trashed count failed", 0) { it.trashedPasswordCount }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    private val allPasswordsRankedSearch: StateFlow<AllRankedSearchState> = combine(
+        debouncedAllPasswordsSearchQuery,
+        allPasswordsCategory,
+        allPasswordsSortOrder,
+        repositoryState.filterNotNull()
+    ) { query, category, sortOrder, repository -> AllQueryParams(query, category, sortOrder, repository) }
+        .flatMapLatest { params ->
+            if (params.query.keyword.isEmpty()) {
+                kotlinx.coroutines.flow.flowOf(
+                    AllRankedSearchState(params.query, params.category, params.sortOrder, null)
+                )
+            } else {
+                params.repository.searchAllRankedPasswords(params.query, params.category, params.sortOrder)
+                    .map { ranked ->
+                        AllRankedSearchState(params.query, params.category, params.sortOrder, ranked)
+                    }
+                    .catch { error ->
+                        _dataReadError.value = buildErrorMessage("Searching passwords failed", error)
+                        emit(AllRankedSearchState(params.query, params.category, params.sortOrder, emptyList()))
+                    }
+            }
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AllRankedSearchState())
+
     val pagedPasswords: Flow<PagingData<PasswordItem>> = combine(
-        debouncedAllPasswordsSearchQuery, allPasswordsCategory, repositoryState.filterNotNull()
-    ) { query, category, repository -> Triple(query, category, repository) }
-        .flatMapLatest { (query, category, repository) ->
-            repository.getPagedPasswords(query, category).catch { error ->
-                _dataReadError.value = buildErrorMessage("Paging passwords failed", error)
-                emit(PagingData.empty())
+        debouncedAllPasswordsSearchQuery,
+        allPasswordsCategory,
+        allPasswordsSortOrder,
+        repositoryState.filterNotNull()
+    ) { query, category, sortOrder, repository -> AllQueryParams(query, category, sortOrder, repository) }
+        .flatMapLatest { params ->
+            if (params.query.keyword.isNotEmpty()) {
+                allPasswordsRankedSearch
+                    .map { state ->
+                        if (state.query == params.query &&
+                            state.category == params.category &&
+                            state.sortOrder == params.sortOrder &&
+                            state.results != null
+                        ) {
+                            PagingData.from(state.results.map { it.item })
+                        } else {
+                            null
+                        }
+                    }
+                    .filterNotNull()
+            } else {
+                params.repository.getPagedPasswords(params.query, params.category, params.sortOrder).catch { error ->
+                    _dataReadError.value = buildErrorMessage("Paging passwords failed", error)
+                    emit(PagingData.empty())
+                }
             }
         }
         .flowOn(Dispatchers.Default)
         .cachedIn(viewModelScope)
+
+    val allPasswordsFilteredCount: StateFlow<Int?> = combine(
+        debouncedAllPasswordsSearchQuery,
+        allPasswordsCategory,
+        repositoryState.filterNotNull()
+    ) { query, category, repository -> Triple(query, category, repository) }
+        .flatMapLatest { (query, category, repository) ->
+            if (query.keyword.isNotEmpty()) {
+                allPasswordsRankedSearch.map { state ->
+                    if (state.query == query && state.category == category) state.results?.size else null
+                }
+            } else {
+                repository.countFilteredPasswords(query, category)
+                    .map<Int, Int?> { it }
+                    .catch { emit(null) }
+            }
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val allPasswordsMatchHints: StateFlow<Map<String, SearchMatch>> = combine(
+        allPasswordsRankedSearch,
+        allPasswordsSearchQuery,
+        allPasswordsCategory
+    ) { state, query, category ->
+        if (query.keyword.isNotEmpty() && state.query == query && state.category == category && state.results != null) {
+            state.results.mapNotNull { entry -> entry.match?.let { entry.item.id to it } }.toMap()
+        } else {
+            emptyMap()
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     val categories: StateFlow<List<String>> = observeRepository("Categories failed", emptyList<String>()) { it.categories }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val allPasswords: StateFlow<List<PasswordItem>> = observeRepository("All passwords failed", emptyList<PasswordItem>()) { it.allPasswords }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Projects only link-relevant fields so editing an unrelated secret or note skips recomposition. */
+    val linkedAccountsFlow: Flow<List<PasswordItem>> = allPasswords
+        .map { items ->
+            items.map { item ->
+                item.copy(password = "", note = "", customFields = emptyList(), passwordHistory = emptyList())
+            }
+        }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
 
     val healthState: StateFlow<DataReadState<PasswordHealthSnapshot>> = combine(repositoryState, repositoryFailure) { repository, error -> repository to error }
         .flatMapLatest { (repository, error) ->
@@ -129,6 +238,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val repository = PasswordRepository(
                     AppDatabase.getInstance(getApplication()).passwordDao()
                 )
+                runCatching { repository.purgeExpiredTrash() }
                 repositoryState.value = repository
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -156,6 +266,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setAllPasswordsCategory(category: String?) {
         allPasswordsCategory.value = category
+    }
+
+    fun setAllPasswordsSortOrder(order: PasswordSortOrder) {
+        allPasswordsSortOrder.value = order
+    }
+
+    suspend fun setPasswordPinned(id: String, isPinned: Boolean) {
+        check(!cloudOperationState.isRestoring)
+        withContext(Dispatchers.IO) {
+            awaitRepository().setPinned(id, isPinned)
+        }
+    }
+
+    suspend fun batchUpdateCategory(ids: List<String>, category: String) {
+        if (ids.isEmpty()) return
+        check(!cloudOperationState.isRestoring)
+        withContext(Dispatchers.IO) {
+            awaitRepository().updateCategoryForIds(ids, category)
+        }
+    }
+
+    suspend fun batchDeletePasswords(ids: List<String>) {
+        if (ids.isEmpty()) return
+        check(!cloudOperationState.isRestoring)
+        withContext(Dispatchers.IO) {
+            awaitRepository().deletePasswordsByIds(ids)
+        }
     }
 
     suspend fun addPassword(item: PasswordItem) {
@@ -193,6 +330,50 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    suspend fun restorePasswordById(id: String) {
+        check(!cloudOperationState.isRestoring)
+        withContext(Dispatchers.IO) {
+            awaitRepository().restorePasswordById(id)
+        }
+    }
+
+    suspend fun restorePasswordsByIds(ids: List<String>) {
+        if (ids.isEmpty()) return
+        check(!cloudOperationState.isRestoring)
+        withContext(Dispatchers.IO) {
+            awaitRepository().restorePasswordsByIds(ids)
+        }
+    }
+
+    suspend fun permanentlyDeletePasswordById(id: String) {
+        check(!cloudOperationState.isRestoring)
+        withContext(Dispatchers.IO) {
+            awaitRepository().permanentlyDeletePasswordById(id)
+        }
+    }
+
+    suspend fun emptyTrash(): Int {
+        check(!cloudOperationState.isRestoring)
+        return withContext(Dispatchers.IO) {
+            awaitRepository().emptyTrash()
+        }
+    }
+
+    suspend fun purgeExpiredTrash() {
+        if (cloudOperationState.isRestoring) return
+        withContext(Dispatchers.IO) {
+            runCatching { awaitRepository().purgeExpiredTrash() }
+        }
+    }
+
+    suspend fun findDuplicatePasswordNames(password: String, excludeId: String): List<String> {
+        if (password.isEmpty()) return emptyList()
+        return withContext(Dispatchers.IO) {
+            runCatching { awaitRepository().findDuplicatePasswordNames(password, excludeId) }
+                .getOrDefault(emptyList())
+        }
+    }
+
     suspend fun getAllPasswordsSnapshot(): List<PasswordItem> {
         return awaitRepository().getAllPasswordItemsSnapshot()
     }
@@ -217,4 +398,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun buildErrorMessage(scope: String, error: Throwable): String {
         return "$scope: ${error.message ?: error::class.java.simpleName}"
     }
+
+    private data class AllQueryParams(
+        val query: PasswordSearch,
+        val category: String?,
+        val sortOrder: PasswordSortOrder,
+        val repository: PasswordRepository
+    )
+
+    private data class AllRankedSearchState(
+        val query: PasswordSearch = PasswordSearch(),
+        val category: String? = null,
+        val sortOrder: PasswordSortOrder = PasswordSortOrder.UPDATED_DESC,
+        val results: List<RankedPasswordItem>? = null
+    )
 }

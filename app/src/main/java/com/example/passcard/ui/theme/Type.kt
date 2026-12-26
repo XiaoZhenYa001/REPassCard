@@ -15,28 +15,28 @@ val AppTypography = Typography(
         fontWeight = FontWeight.W700,
         fontSize = 34.sp,
         lineHeight = 40.sp,
-        letterSpacing = 0.sp
+        letterSpacing = (-0.6).sp
     ),
     headlineLarge = TextStyle(
         fontFamily = OutfitFontFamily,
         fontWeight = FontWeight.W700,
         fontSize = 32.sp,
         lineHeight = 38.sp,
-        letterSpacing = 0.sp
+        letterSpacing = (-0.5).sp
     ),
     headlineMedium = TextStyle(
         fontFamily = OutfitFontFamily,
         fontWeight = FontWeight.W700,
         fontSize = 22.sp,
         lineHeight = 28.sp,
-        letterSpacing = 0.sp
+        letterSpacing = (-0.25).sp
     ),
     titleLarge = TextStyle(
         fontFamily = OutfitFontFamily,
         fontWeight = FontWeight.W700,
         fontSize = 18.sp,
         lineHeight = 24.sp,
-        letterSpacing = 0.sp
+        letterSpacing = (-0.15).sp
     ),
     titleMedium = TextStyle(
         fontFamily = InterFontFamily,
@@ -85,7 +85,7 @@ val AppTypography = Typography(
         fontWeight = FontWeight.W600,
         fontSize = 12.sp,
         lineHeight = 17.sp,
-        letterSpacing = 0.sp
+        letterSpacing = 0.15.sp
     )
 )
 
@@ -110,10 +110,10 @@ val CategoryPillStyle = TextStyle(
 val SecurityScoreStyle = TextStyle(
     fontFamily = OutfitFontFamily,
     fontWeight = FontWeight.W800,
-    fontSize = 64.sp,
-    lineHeight = 64.sp,
+    fontSize = 54.sp,
+    lineHeight = 56.sp,
     fontFeatureSettings = "tnum",
-    letterSpacing = 0.sp
+    letterSpacing = (-1.0).sp
 )
 
 val StatValueStyle = TextStyle(
@@ -122,7 +122,7 @@ val StatValueStyle = TextStyle(
     fontSize = 22.sp,
     lineHeight = 26.sp,
     fontFeatureSettings = "tnum",
-    letterSpacing = 0.sp
+    letterSpacing = (-0.25).sp
 )
 
 val StatLabelStyle = TextStyle(

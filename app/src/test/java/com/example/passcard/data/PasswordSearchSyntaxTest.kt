@@ -45,10 +45,22 @@ class PasswordSearchSyntaxTest {
     }
 
     @Test
-    fun unknownFieldFallsBackToGlobalSearch() {
-        val result = PasswordSearchSyntax.parse("/t custom value")
+    fun customFieldSupportsChineseAndEnglishAliases() {
+        assertEquals(
+            PasswordSearch("value", PasswordSearchField.CUSTOM),
+            PasswordSearchSyntax.parse("/t custom value")
+        )
+        assertEquals(
+            PasswordSearch("BlueSky42", PasswordSearchField.CUSTOM),
+            PasswordSearchSyntax.parse("/t 自定义字段 BlueSky42")
+        )
+    }
 
-        assertEquals("custom value", result.keyword)
+    @Test
+    fun unknownFieldFallsBackToGlobalSearch() {
+        val result = PasswordSearchSyntax.parse("/t unknownfield value")
+
+        assertEquals("unknownfield value", result.keyword)
         assertNull(result.field)
     }
 

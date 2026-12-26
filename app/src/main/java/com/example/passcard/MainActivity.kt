@@ -27,7 +27,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.passcard.ui.MainViewModel
 import com.example.passcard.ui.SessionStateViewModel
 import com.example.passcard.ui.screens.LockScreen
-import com.example.passcard.ui.screens.MainScreen
+import com.example.passcard.ui.screens.MainVaultScreen
 import com.example.passcard.ui.theme.PassCardTheme
 import com.example.passcard.ui.components.AppearanceTransitionHost
 import com.example.passcard.ui.components.rememberAppearanceTransitionController
@@ -89,47 +89,18 @@ class MainActivity : FragmentActivity() {
                                 viewModelStoreOwner = sessionState.vaultViewModelStoreOwner,
                                 factory = ViewModelProvider.AndroidViewModelFactory.getInstance(application)
                             )
-                            val passwords by viewModel.passwords.collectAsStateWithLifecycle()
-                            val passwordCount by viewModel.passwordCount.collectAsStateWithLifecycle()
-                            val categories by viewModel.categories.collectAsStateWithLifecycle()
-                            val healthState by viewModel.healthState.collectAsStateWithLifecycle()
                             val startupError by viewModel.startupError.collectAsStateWithLifecycle()
-                            val isHomeLoading by viewModel.isHomeLoading.collectAsStateWithLifecycle()
-                            val homeErrorMessage by viewModel.homeErrorMessage.collectAsStateWithLifecycle()
 
                             if (startupError != null) {
                                 StartupErrorContent(startupError.orEmpty(), languageKey == "CHINESE", viewModel::retryLoading)
                             } else {
-                                MainScreen(
-                                    navigationState = viewModel.navigationState,
-                                    cloudOperationState = viewModel.cloudOperationState,
+                                MainVaultScreen(
+                                    viewModel = viewModel,
                                     onLockVault = sessionState::lockVault,
                                     preferencesManager = preferencesManager,
                                     currentTheme = themeMode,
                                     onThemeChanged = refreshPreferencesState,
-                                    languageKey = languageKey,
-                                    passwords = passwords,
-                                    passwordCount = passwordCount,
-                                    isHomeLoading = isHomeLoading,
-                                    pagedPasswords = viewModel.pagedPasswords,
-                                    categories = categories,
-                                    securityStats = healthState.data?.stats ?: com.example.passcard.data.PasswordSecurityStats(),
-                                    healthSnapshot = healthState.data,
-                                    isHealthLoading = healthState.isLoading,
-                                    healthErrorMessage = healthState.errorMessage,
-                                    homeErrorMessage = homeErrorMessage,
-                                    onRetryData = viewModel::retryLoading,
-                                    loadAllPasswords = viewModel::getAllPasswordsSnapshot,
-                                    allPasswordsFlow = viewModel.allPasswords,
-                                    loadPasswordById = viewModel::getPasswordById,
-                                    onHomeSearchQueryChange = viewModel::setHomeSearchQuery,
-                                    onHomeCategoryChange = viewModel::setHomeCategory,
-                                    onAllPasswordsSearchQueryChange = viewModel::setAllPasswordsSearchQuery,
-                                    onAllPasswordsCategoryChange = viewModel::setAllPasswordsCategory,
-                                    onSavePassword = { item -> viewModel.addPassword(item) },
-                                    onImportPasswords = { items -> viewModel.importPasswords(items) },
-                                    onReplacePasswords = { items -> viewModel.replaceAllPasswords(items) },
-                                    onDeletePassword = { id -> viewModel.deletePasswordById(id) }
+                                    languageKey = languageKey
                                 )
                             }
                         }

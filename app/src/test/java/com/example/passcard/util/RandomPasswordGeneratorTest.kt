@@ -212,4 +212,36 @@ class RandomPasswordGeneratorTest {
         val clamped = RandomPasswordSpec(length = 99).normalized()
         assertEquals(32, clamped.length)
     }
+
+    @Test
+    fun excludesAndRestoresAmbiguousCharactersWithoutReEnablingDisabledGroups() {
+        val defaultSpec = RandomPasswordSpec()
+        assertFalse(defaultSpec.excludesAmbiguousCharacters)
+
+        val clearSpec = defaultSpec.withoutAmbiguousCharacters()
+        assertTrue(clearSpec.excludesAmbiguousCharacters)
+        repeat(50) { seed ->
+            val generated = RandomPasswordGenerator.generate(clearSpec, Random(seed))
+            assertTrue(generated.none { it in RandomPasswordSpec.AMBIGUOUS_CHARACTERS })
+        }
+
+        val disabledNumbers = clearSpec.withSelectedCharacters(PasswordCharacterGroup.Numbers, "")
+        val restored = disabledNumbers.withAmbiguousCharactersRestored()
+        assertFalse(restored.includeNumbers)
+        assertEquals("", restored.selectedCharacters(PasswordCharacterGroup.Numbers))
+        assertTrue('I' in restored.selectedCharacters(PasswordCharacterGroup.Uppercase))
+        assertTrue('O' in restored.selectedCharacters(PasswordCharacterGroup.Uppercase))
+        assertTrue('l' in restored.selectedCharacters(PasswordCharacterGroup.Lowercase))
+        assertTrue('o' in restored.selectedCharacters(PasswordCharacterGroup.Lowercase))
+        assertFalse(restored.excludesAmbiguousCharacters)
+
+        val ambiguousOnly = RandomPasswordSpec(
+            includeUppercase = false,
+            includeLowercase = false,
+            includeNumbers = true,
+            includeSymbols = false,
+            numberCharacters = "01"
+        )
+        assertFalse(ambiguousOnly.withoutAmbiguousCharacters().hasSelectedCharacters)
+    }
 }

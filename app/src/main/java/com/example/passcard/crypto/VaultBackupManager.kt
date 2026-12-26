@@ -3,6 +3,7 @@ package com.example.passcard.crypto
 import android.content.Context
 import com.example.passcard.data.CustomFieldsCodec
 import com.example.passcard.data.PasswordEntity
+import com.example.passcard.data.PasswordHistoryCodec
 
 class VaultBackupManager(
     private val vaultCrypto: VaultCrypto = VaultCrypto(),
@@ -74,7 +75,9 @@ private fun PasswordEntity.toVaultRecord(): VaultPasswordRecord {
         iconValue = iconValue,
         website = website,
         linkedAccountId = linkedAccountId,
-        customFields = CustomFieldsCodec.decode(customFieldsJson)
+        customFields = CustomFieldsCodec.decode(customFieldsJson),
+        isPinned = isPinned,
+        passwordHistory = PasswordHistoryCodec.decode(passwordHistoryJson)
     )
 }
 
@@ -97,6 +100,8 @@ private fun VaultPasswordRecord.toPasswordEntity(): PasswordEntity {
         iconValue = iconValue,
         website = website,
         linkedAccountId = linkedAccountId,
-        customFieldsJson = CustomFieldsCodec.encode(customFields)
+        customFieldsJson = CustomFieldsCodec.encode(customFields),
+        isPinned = isPinned,
+        passwordHistoryJson = PasswordHistoryCodec.encode(passwordHistory)
     )
 }

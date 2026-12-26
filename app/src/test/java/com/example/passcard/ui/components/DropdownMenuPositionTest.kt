@@ -1,11 +1,53 @@
 package com.example.passcard.ui.components
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import com.example.passcard.ui.theme.buildThemeColors
+import kotlin.math.max
+import kotlin.math.min
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DropdownMenuPositionTest {
+    @Test
+    fun `selected dropdown row keeps accessible contrast in light and dark themes`() {
+        for (isDark in listOf(false, true)) {
+            val colors = buildThemeColors(isDark = isDark)
+            val palette = dropdownItemPalette(isSelected = true, colors = colors)
+            val rowBackground = palette.container.compositeOver(colors.surface)
+            val badgeBackground = palette.badgeContainer.compositeOver(rowBackground)
+
+            val labelContrast = contrastRatio(palette.label, rowBackground)
+            val subtitleContrast = contrastRatio(palette.subtitle, rowBackground)
+            val leadingContrast = contrastRatio(palette.leadingTint, badgeBackground)
+
+            assertTrue(
+                "Selected label contrast too low (dark=$isDark): $labelContrast",
+                labelContrast >= 4.5f
+            )
+            assertTrue(
+                "Selected subtitle contrast too low (dark=$isDark): $subtitleContrast",
+                subtitleContrast >= 4.5f
+            )
+            assertTrue(
+                "Selected badge contrast too low (dark=$isDark): $leadingContrast",
+                leadingContrast >= 4.5f
+            )
+        }
+    }
+
+    private fun contrastRatio(foreground: Color, background: Color): Float {
+        val fg = foreground.compositeOver(background).luminance()
+        val bg = background.luminance()
+        val lighter = max(fg, bg)
+        val darker = min(fg, bg)
+        return (lighter + 0.05f) / (darker + 0.05f)
+    }
+
     @Test
     fun `menu scales from setting trailing edge and vertical center`() {
         val origin = calculateDropdownMenuTransformOrigin(

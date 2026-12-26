@@ -12,7 +12,7 @@ import java.util.Arrays
 
 @Database(
     entities = [PasswordEntity::class],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -60,7 +60,7 @@ abstract class AppDatabase : RoomDatabase() {
                     DATABASE_NAME
                 )
                     .openHelperFactory(SupportOpenHelperFactory(passphrase.copyOf()))
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build()
 
                 if (plaintextMigration.shouldMigrate && plaintextMigration.passwords.isNotEmpty()) {
@@ -100,6 +100,14 @@ abstract class AppDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE passwords ADD COLUMN linkedAccountId TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE passwords ADD COLUMN customFieldsJson TEXT NOT NULL DEFAULT '[]'")
+            }
+        }
+
+        internal val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE passwords ADD COLUMN isPinned INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE passwords ADD COLUMN passwordHistoryJson TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_passwords_isPinned_updatedAt ON passwords(isPinned, updatedAt)")
             }
         }
 

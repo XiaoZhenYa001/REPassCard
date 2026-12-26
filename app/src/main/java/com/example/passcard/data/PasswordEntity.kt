@@ -10,7 +10,8 @@ import androidx.room.PrimaryKey
     indices = [
         Index(value = ["updatedAt"]),
         Index(value = ["category", "updatedAt"]),
-        Index(value = ["password"])
+        Index(value = ["password"]),
+        Index(value = ["isPinned", "updatedAt"])
     ]
 )
 data class PasswordEntity(
@@ -32,5 +33,7 @@ data class PasswordEntity(
     val deletedAt: Long? = null,
     @ColumnInfo(defaultValue = "''") val website: String = "",
     @ColumnInfo(defaultValue = "''") val linkedAccountId: String = "",
-    @ColumnInfo(defaultValue = "'[]'") val customFieldsJson: String = "[]"
+    @ColumnInfo(defaultValue = "'[]'") val customFieldsJson: String = "[]",
+    @ColumnInfo(defaultValue = "0") val isPinned: Boolean = false,
+    @ColumnInfo(defaultValue = "'[]'") val passwordHistoryJson: String = "[]"
 )

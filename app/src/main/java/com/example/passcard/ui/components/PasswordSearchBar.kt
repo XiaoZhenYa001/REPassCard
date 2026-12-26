@@ -189,4 +189,5 @@ private fun searchFieldLabel(field: PasswordSearchField, isChinese: Boolean): St
     PasswordSearchField.PASSWORD -> if (isChinese) "密码" else "Password"
     PasswordSearchField.CATEGORY -> if (isChinese) "分类" else "Category"
     PasswordSearchField.NOTE -> if (isChinese) "备注" else "Note"
+    PasswordSearchField.CUSTOM -> if (isChinese) "自定义" else "Custom"
 }

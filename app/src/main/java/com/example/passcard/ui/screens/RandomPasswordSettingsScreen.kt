@@ -38,6 +38,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -290,6 +292,20 @@ fun RandomPasswordSettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = themeColors.onSurfaceVariant
                 )
+                ExcludeAmbiguousRow(
+                    checked = spec.excludesAmbiguousCharacters,
+                    isZh = isZh,
+                    onCheckedChange = { exclude ->
+                        val next = if (exclude) {
+                            spec.withoutAmbiguousCharacters()
+                        } else {
+                            spec.withAmbiguousCharactersRestored()
+                        }
+                        if (updateSpec(next) && inputModeManager.inputMode == InputMode.Touch) {
+                            hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                    }
+                )
                 PasswordCharacterGroup.entries.forEach { group ->
                     CharacterGroupPicker(
                         group = group,
@@ -413,6 +429,62 @@ private fun PreviewCard(
             style = MaterialTheme.typography.bodySmall,
             color = themeColors.onSurfaceVariant
         )
+    }
+}
+
+@Composable
+private fun ExcludeAmbiguousRow(
+    checked: Boolean,
+    isZh: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val themeColors = LocalThemeColors.current
+    PressableScale(
+        onClick = { onCheckedChange(!checked) },
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {
+                role = Role.Switch
+                toggleableState = if (checked) ToggleableState.On else ToggleableState.Off
+            }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .clip(RoundedCornerShape(Radius12))
+                .background(if (checked) themeColors.primaryLight else themeColors.surfaceVariant)
+                .padding(horizontal = Spacing12, vertical = Spacing8),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing12)
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = if (isZh) "排除易混淆字符" else "Exclude ambiguous characters",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    color = themeColors.onBackground
+                )
+                Text(
+                    text = "0 / O / o · 1 / l / I",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                    color = themeColors.onSurfaceVariant
+                )
+            }
+            Switch(
+                checked = checked,
+                onCheckedChange = null,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = themeColors.onPrimary,
+                    checkedTrackColor = themeColors.primary,
+                    uncheckedThumbColor = themeColors.surface,
+                    uncheckedTrackColor = themeColors.border,
+                    uncheckedBorderColor = themeColors.border
+                )
+            )
+        }
     }
 }
 

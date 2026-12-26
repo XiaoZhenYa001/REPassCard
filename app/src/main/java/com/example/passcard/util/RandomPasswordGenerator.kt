@@ -47,6 +47,34 @@ data class RandomPasswordSpec(
     val hasSelectedCharacters: Boolean
         get() = PasswordCharacterGroup.entries.any { selectedCharacters(it).isNotEmpty() }
 
+    val excludesAmbiguousCharacters: Boolean
+        get() = PasswordCharacterGroup.entries.all { group ->
+            selectedCharacters(group).none { it in AMBIGUOUS_CHARACTERS }
+        }
+
+    fun withoutAmbiguousCharacters(): RandomPasswordSpec {
+        var next = this
+        PasswordCharacterGroup.entries.forEach { group ->
+            val current = next.selectedCharacters(group)
+            if (current.isNotEmpty()) {
+                next = next.withSelectedCharacters(group, current.filterNot { it in AMBIGUOUS_CHARACTERS })
+            }
+        }
+        return next
+    }
+
+    fun withAmbiguousCharactersRestored(): RandomPasswordSpec {
+        var next = this
+        PasswordCharacterGroup.entries.forEach { group ->
+            val current = next.selectedCharacters(group)
+            val groupAmbiguous = group.availableCharacters.filter { it in AMBIGUOUS_CHARACTERS }
+            if (current.isNotEmpty() && groupAmbiguous.isNotEmpty()) {
+                next = next.withSelectedCharacters(group, current + groupAmbiguous)
+            }
+        }
+        return next
+    }
+
     fun normalized(): RandomPasswordSpec {
         val uppercase = PasswordCharacterGroup.Uppercase.availableCharacters.filter { it in uppercaseCharacters }
         val lowercase = PasswordCharacterGroup.Lowercase.availableCharacters.filter { it in lowercaseCharacters }
@@ -73,6 +101,7 @@ data class RandomPasswordSpec(
         const val MIN_LENGTH = 4
         const val MAX_LENGTH = 32
         const val DEFAULT_LENGTH = 16
+        const val AMBIGUOUS_CHARACTERS = "IOlo01"
     }
 }
 

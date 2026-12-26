@@ -31,6 +31,8 @@ class PreferencesManager(context: Context) {
         private const val KEY_MASTER_PASSWORD_KDF_ITERATIONS = "master_password_kdf_iterations"
         private const val KEY_MASTER_PASSWORD_SALT = "master_password_salt"
         private const val KEY_MASTER_PASSWORD_VERIFIER = "master_password_verifier"
+        private const val KEY_MASTER_UNLOCK_FAILED_ATTEMPTS = "master_unlock_failed_attempts"
+        private const val KEY_MASTER_UNLOCK_LOCKOUT_UNTIL = "master_unlock_lockout_until"
         private const val KEY_BIOMETRIC_ENABLED = "biometric_enabled"
         private const val KEY_SYNC_SECURITY_MODE = "sync_security_mode"
         private const val KEY_OBJECT_PREFIX = "cloud_object_prefix"
@@ -115,6 +117,8 @@ class PreferencesManager(context: Context) {
             putString(KEY_MASTER_PASSWORD_SALT, record.saltBase64)
             putString(KEY_MASTER_PASSWORD_VERIFIER, record.verifierBase64)
             remove(KEY_MASTER_PASSWORD_HASH)
+            remove(KEY_MASTER_UNLOCK_FAILED_ATTEMPTS)
+            remove(KEY_MASTER_UNLOCK_LOCKOUT_UNTIL)
         }
     }
     
@@ -145,12 +149,37 @@ class PreferencesManager(context: Context) {
                 remove(KEY_MASTER_PASSWORD_KDF_ITERATIONS)
                 remove(KEY_MASTER_PASSWORD_SALT)
                 remove(KEY_MASTER_PASSWORD_VERIFIER)
+                remove(KEY_MASTER_UNLOCK_FAILED_ATTEMPTS)
+                remove(KEY_MASTER_UNLOCK_LOCKOUT_UNTIL)
                 putBoolean(KEY_BIOMETRIC_ENABLED, false)
             }
         }
     )
     
     // ---- 指纹解锁 ----
+
+    fun remainingUnlockLockoutSeconds(nowMillis: Long = System.currentTimeMillis()): Int {
+        val until = prefs.getLong(KEY_MASTER_UNLOCK_LOCKOUT_UNTIL, 0L)
+        return MasterPasswordLockoutPolicy.remainingSeconds(until, nowMillis)
+    }
+
+    fun recordFailedUnlock(nowMillis: Long = System.currentTimeMillis()): Int {
+        val attempts = prefs.getInt(KEY_MASTER_UNLOCK_FAILED_ATTEMPTS, 0) + 1
+        val cooldown = MasterPasswordLockoutPolicy.cooldownSecondsForAttempts(attempts)
+        val lockoutUntil = MasterPasswordLockoutPolicy.nextLockoutUntilMillis(attempts, nowMillis)
+        prefs.edit {
+            putInt(KEY_MASTER_UNLOCK_FAILED_ATTEMPTS, attempts)
+            putLong(KEY_MASTER_UNLOCK_LOCKOUT_UNTIL, lockoutUntil)
+        }
+        return cooldown
+    }
+
+    fun clearFailedUnlock() {
+        prefs.edit {
+            remove(KEY_MASTER_UNLOCK_FAILED_ATTEMPTS)
+            remove(KEY_MASTER_UNLOCK_LOCKOUT_UNTIL)
+        }
+    }
     
     var biometricEnabled: Boolean
         get() = prefs.getBoolean(KEY_BIOMETRIC_ENABLED, false)

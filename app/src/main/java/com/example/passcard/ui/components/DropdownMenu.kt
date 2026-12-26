@@ -5,7 +5,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -111,7 +111,7 @@ fun DropdownSelectMenu(
 ) {
     val visibility = remember { MutableTransitionState(false) }
     visibility.targetState = expanded
-    val transition = updateTransition(visibility, label = "dropdown_visibility")
+    val transition = rememberTransition(visibility, label = "dropdown_visibility")
     if (!visibility.currentState && !visibility.targetState && visibility.isIdle) return
 
     val density = LocalDensity.current
@@ -313,6 +313,44 @@ internal fun calculateDropdownMenuPosition(
     )
 }
 
+@Immutable
+internal data class DropdownItemPalette(
+    val container: Color,
+    val border: Color,
+    val badgeContainer: Color,
+    val leadingTint: Color,
+    val label: Color,
+    val subtitle: Color
+)
+
+internal fun dropdownItemPalette(
+    isSelected: Boolean,
+    colors: ThemeColors
+): DropdownItemPalette {
+    if (!isSelected) {
+        return DropdownItemPalette(
+            container = Color.Transparent,
+            border = Color.Transparent,
+            badgeContainer = colors.surfaceVariant.copy(alpha = if (colors.isDark) 0.65f else 0.78f),
+            leadingTint = colors.onSurfaceVariant,
+            label = colors.onBackground,
+            subtitle = colors.onSurfaceVariant
+        )
+    }
+    return DropdownItemPalette(
+        container = colors.primary.copy(alpha = if (colors.isDark) 0.16f else 0.10f),
+        border = colors.primary.copy(alpha = if (colors.isDark) 0.30f else 0.22f),
+        badgeContainer = if (colors.isDark) {
+            colors.surface.copy(alpha = 0.72f)
+        } else {
+            colors.surface
+        },
+        leadingTint = colors.primary,
+        label = colors.primary,
+        subtitle = colors.onSurfaceVariant
+    )
+}
+
 @Composable
 internal fun DropdownMenuItemRow(
     option: DropdownOption,
@@ -327,29 +365,33 @@ internal fun DropdownMenuItemRow(
 ) {
     var itemCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val animDuration = if (touchInput) MotionDuration.Fast else 0
+    val palette = dropdownItemPalette(isSelected = isSelected, colors = colors)
     val itemBg by animateColorAsState(
-        targetValue = if (isSelected) {
-            colors.primaryLight.copy(alpha = if (colors.isDark) 0.65f else 0.85f)
-        } else {
-            Color.Transparent
-        },
+        targetValue = palette.container,
         animationSpec = tween(animDuration, easing = MotionEasing.EnterExit),
         label = "dropdown_item_bg"
     )
+    val itemBorder by animateColorAsState(
+        targetValue = palette.border,
+        animationSpec = tween(animDuration, easing = MotionEasing.EnterExit),
+        label = "dropdown_item_border"
+    )
     val badgeBg by animateColorAsState(
-        targetValue = if (isSelected) {
-            colors.primary.copy(alpha = if (colors.isDark) 0.22f else 0.14f)
-        } else {
-            colors.surfaceVariant.copy(alpha = if (colors.isDark) 0.65f else 0.78f)
-        },
+        targetValue = palette.badgeContainer,
         animationSpec = tween(animDuration, easing = MotionEasing.EnterExit),
         label = "dropdown_badge_bg"
     )
     val leadingTint by animateColorAsState(
-        targetValue = if (isSelected) colors.primary else colors.onSurfaceVariant,
+        targetValue = palette.leadingTint,
         animationSpec = tween(animDuration, easing = MotionEasing.EnterExit),
         label = "dropdown_leading_tint"
     )
+    val labelColor by animateColorAsState(
+        targetValue = palette.label,
+        animationSpec = tween(animDuration, easing = MotionEasing.EnterExit),
+        label = "dropdown_label_color"
+    )
+    val rowShape = RoundedCornerShape(Radius12)
 
     PressableScale(
         onClick = {
@@ -378,8 +420,9 @@ internal fun DropdownMenuItemRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(Radius12))
+                .clip(rowShape)
                 .drawBehind { drawRect(itemBg) }
+                .border(width = 0.75.dp, color = itemBorder, shape = rowShape)
                 .padding(horizontal = Spacing12, vertical = Spacing10),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing10)
@@ -433,7 +476,7 @@ internal fun DropdownMenuItemRow(
                         fontSize = 14.5.sp,
                         fontWeight = if (isSelected) FontWeight.W600 else FontWeight.W500
                     ),
-                    color = if (isSelected) colors.primary else colors.onBackground,
+                    color = labelColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -444,7 +487,7 @@ internal fun DropdownMenuItemRow(
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.W400
                         ),
-                        color = colors.onSurfaceVariant,
+                        color = palette.subtitle,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

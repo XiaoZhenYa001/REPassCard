@@ -12,7 +12,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.map
 
-class PasswordRepository(private val passwordDao: PasswordDao) {
+class PasswordRepository(
+    private val passwordDao: PasswordDao,
+    private val searchRanker: PasswordSearchRanker = PasswordSearchRanker()
+) {
     companion object {
         const val PASSWORD_PAGE_SIZE = 40
         private const val HOME_RECENT_LIMIT = 5
@@ -25,6 +28,16 @@ class PasswordRepository(private val passwordDao: PasswordDao) {
 
     val allPasswords: Flow<List<PasswordItem>> = passwordDao.observeAllPasswords().map { entities ->
         entities.map { it.toPasswordItem() }
+    }
+
+    val trashedPasswords: Flow<List<PasswordItem>> by lazy {
+        passwordDao.observeTrashedPasswords().map { entities ->
+            entities.map { it.toPasswordItem() }
+        }
+    }
+
+    val trashedPasswordCount: Flow<Int> by lazy {
+        passwordDao.getTrashedPasswordCount()
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -42,14 +55,65 @@ class PasswordRepository(private val passwordDao: PasswordDao) {
     val categories: Flow<List<String>> = passwordDao.getCategories().map(PasswordCategories::availableKeys)
 
     fun getHomePasswords(query: PasswordSearch, category: String?): Flow<List<PasswordItem>> = when {
-        query.keyword.isNotEmpty() -> searchPasswords(query, category)
+        query.keyword.isNotEmpty() -> searchHomeRankedPasswords(query, category).map { ranked ->
+            ranked.map { it.item }
+        }
         category != null -> getPasswordsByCategory(category)
         else -> recentPasswords
     }
 
+    fun getHomeRankedPasswords(query: PasswordSearch, category: String?): Flow<List<RankedPasswordItem>> = when {
+        query.keyword.isNotEmpty() -> searchHomeRankedPasswords(query, category)
+        category != null -> getPasswordsByCategory(category).map { items ->
+            items.map { RankedPasswordItem(item = it, score = 0, match = null) }
+        }
+        else -> recentPasswords.map { items ->
+            items.map { RankedPasswordItem(item = it, score = 0, match = null) }
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun searchHomeRankedPasswords(query: PasswordSearch, category: String?): Flow<List<RankedPasswordItem>> =
+        allPasswords.mapLatest { items ->
+            withContext(Dispatchers.Default) {
+                searchRanker.search(
+                    items = items,
+                    query = query,
+                    category = category,
+                    sortOrder = PasswordSortOrder.UPDATED_DESC,
+                    limit = HOME_FILTERED_LIMIT
+                )
+            }
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun searchAllRankedPasswords(
+        query: PasswordSearch,
+        category: String? = null,
+        sortOrder: PasswordSortOrder = PasswordSortOrder.UPDATED_DESC
+    ): Flow<List<RankedPasswordItem>> = allPasswords.mapLatest { items ->
+        withContext(Dispatchers.Default) {
+            searchRanker.search(
+                items = items,
+                query = query,
+                category = category,
+                sortOrder = sortOrder
+            )
+        }
+    }
+
     val securityStats: Flow<PasswordSecurityStats> = healthSnapshot.map { it.stats }
 
-    fun getPagedPasswords(query: PasswordSearch, category: String? = null): Flow<PagingData<PasswordItem>> {
+    fun getPagedPasswords(
+        query: PasswordSearch,
+        category: String? = null,
+        sortOrder: PasswordSortOrder = PasswordSortOrder.UPDATED_DESC
+    ): Flow<PagingData<PasswordItem>> {
+        if (query.keyword.isNotEmpty()) {
+            return searchAllRankedPasswords(query, category, sortOrder).map { ranked ->
+                PagingData.from(ranked.map { it.item })
+            }
+        }
         val categories = PasswordCategories.aliases(category)
         val matches = query.matchedCategories()
         return Pager(
@@ -67,31 +131,31 @@ class PasswordRepository(private val passwordDao: PasswordDao) {
                     contains = query.contains,
                     filterCategory = category != null,
                     categories = categories,
-                    matchedCategories = matches
+                    matchedCategories = matches,
+                    sortOrder = sortOrder.key
                 )
             }
         ).flow.map { pagingData ->
             pagingData.map { it.toPasswordItem() }
         }
     }
-    
-    fun getPasswordsByCategory(category: String): Flow<List<PasswordItem>> {
-        return passwordDao.getPasswordsByCategory(PasswordCategories.aliases(category), HOME_FILTERED_LIMIT).map { entities ->
-            entities.map { it.toPasswordItem() }
+
+    fun countFilteredPasswords(query: PasswordSearch, category: String? = null): Flow<Int> {
+        if (query.keyword.isNotEmpty()) {
+            return searchAllRankedPasswords(query, category).map { it.size }
         }
-    }
-    
-    private fun searchPasswords(query: PasswordSearch, category: String?): Flow<List<PasswordItem>> {
-        return passwordDao.searchPasswords(
+        return passwordDao.countFilteredPasswords(
             field = query.field?.column,
             query = query.keyword,
-            prefix = query.prefix,
             contains = query.contains,
             filterCategory = category != null,
             categories = PasswordCategories.aliases(category),
-            matchedCategories = query.matchedCategories(),
-            limit = HOME_FILTERED_LIMIT
-        ).map { entities ->
+            matchedCategories = query.matchedCategories()
+        )
+    }
+    
+    fun getPasswordsByCategory(category: String): Flow<List<PasswordItem>> {
+        return passwordDao.getPasswordsByCategory(PasswordCategories.aliases(category), HOME_FILTERED_LIMIT).map { entities ->
             entities.map { it.toPasswordItem() }
         }
     }
@@ -122,13 +186,51 @@ class PasswordRepository(private val passwordDao: PasswordDao) {
     suspend fun updatePassword(item: PasswordItem) {
         passwordDao.updatePassword(item.toPasswordEntity())
     }
+
+    suspend fun setPinned(id: String, isPinned: Boolean, updatedAt: Long = System.currentTimeMillis()) {
+        passwordDao.setPinned(id = id, isPinned = isPinned, updatedAt = updatedAt)
+    }
+
+    suspend fun updateCategoryForIds(ids: List<String>, category: String) {
+        if (ids.isEmpty()) return
+        passwordDao.updateCategoryForIds(ids, PasswordCategories.key(category))
+    }
+
+    suspend fun findDuplicatePasswordNames(password: String, excludeId: String): List<String> {
+        if (password.isEmpty()) return emptyList()
+        return passwordDao.findDuplicatePasswordNames(password, excludeId)
+    }
+
+    suspend fun deletePasswordsByIds(ids: List<String>) {
+        if (ids.isEmpty()) return
+        passwordDao.moveToTrashByIds(ids)
+    }
     
     suspend fun deletePassword(item: PasswordItem) {
-        passwordDao.deletePasswordAndClearLinks(item.id)
+        passwordDao.moveToTrashById(item.id)
     }
     
     suspend fun deletePasswordById(id: String) {
+        passwordDao.moveToTrashById(id)
+    }
+
+    suspend fun restorePasswordById(id: String) {
+        passwordDao.restoreFromTrashById(id)
+    }
+
+    suspend fun restorePasswordsByIds(ids: List<String>) {
+        if (ids.isEmpty()) return
+        passwordDao.restoreFromTrashByIds(ids)
+    }
+
+    suspend fun permanentlyDeletePasswordById(id: String) {
         passwordDao.deletePasswordAndClearLinks(id)
+    }
+
+    suspend fun emptyTrash(): Int = passwordDao.emptyTrash()
+
+    suspend fun purgeExpiredTrash(nowMillis: Long = System.currentTimeMillis()): Int {
+        return passwordDao.purgeExpiredTrash(TrashPolicy.expirationCutoffMillis(nowMillis))
     }
     
     suspend fun deleteAllPasswords() {

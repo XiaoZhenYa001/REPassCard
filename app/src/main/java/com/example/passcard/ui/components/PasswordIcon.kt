@@ -1,10 +1,18 @@
 package com.example.passcard.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.CreditCard
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.WorkOutline
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,14 +27,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.passcard.ui.theme.LocalThemeColors
+import com.example.passcard.ui.theme.MotionDuration
+import com.example.passcard.ui.theme.MotionEasing
+import com.example.passcard.ui.theme.cachedRoundedShape
 import com.example.passcard.util.PasswordIconStorage
 import com.example.passcard.util.PasswordIconType
 import com.example.passcard.util.passwordIconPaletteIndex
@@ -123,37 +139,61 @@ private fun ImagePasswordIcon(
     cornerRadius: Dp
 ) {
     val context = LocalContext.current
-    var bitmap by remember(iconValue) {
-        mutableStateOf(PasswordIconStorage.getCachedIconBitmap(iconValue, 192))
+    val density = LocalDensity.current
+    val touchInput = LocalInputModeManager.current.inputMode == InputMode.Touch
+    val targetPx = remember(size, density) {
+        with(density) { size.roundToPx() }.coerceIn(64, 384)
+    }
+    var loadedFromCache by remember(iconValue, targetPx) {
+        mutableStateOf(PasswordIconStorage.getCachedIconBitmap(iconValue, targetPx) != null)
+    }
+    var bitmap by remember(iconValue, targetPx) {
+        mutableStateOf(PasswordIconStorage.getCachedIconBitmap(iconValue, targetPx))
     }
 
-    LaunchedEffect(iconValue) {
+    LaunchedEffect(iconValue, targetPx) {
         if (bitmap == null) {
-            bitmap = withContext(Dispatchers.IO) {
-                PasswordIconStorage.decodeIconBitmap(context, iconValue, 192)
+            val decoded = withContext(Dispatchers.IO) {
+                PasswordIconStorage.decodeIconBitmap(context, iconValue, targetPx)
+            }
+            if (decoded != null) {
+                loadedFromCache = false
+                bitmap = decoded
             }
         }
     }
 
     val loaded = bitmap
-    if (loaded != null) {
-        val imageBitmap = remember(loaded) { loaded.asImageBitmap() }
-        Image(
-            bitmap = imageBitmap,
-            contentDescription = label,
-            contentScale = ContentScale.Crop,
-            modifier = modifier
-                .size(size)
-                .clip(RoundedCornerShape(cornerRadius))
-        )
-    } else {
-        GeneratedPasswordIcon(
-            label = label,
-            iconValue = "",
-            modifier = modifier,
-            size = size,
-            cornerRadius = cornerRadius
-        )
+    val shape = remember(cornerRadius) { cachedRoundedShape(cornerRadius) }
+    val imageAlpha by animateFloatAsState(
+        targetValue = if (loaded != null) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = if (loadedFromCache || !touchInput) 0 else MotionDuration.Fast,
+            easing = MotionEasing.EnterExit
+        ),
+        label = "icon_fade"
+    )
+
+    Box(modifier = modifier.size(size).clip(shape)) {
+        if (loaded == null || imageAlpha < 1f) {
+            GeneratedPasswordIcon(
+                label = label,
+                iconValue = "",
+                size = size,
+                cornerRadius = cornerRadius
+            )
+        }
+        if (loaded != null) {
+            val imageBitmap = remember(loaded) { loaded.asImageBitmap() }
+            Image(
+                bitmap = imageBitmap,
+                contentDescription = label,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer { alpha = imageAlpha }
+            )
+        }
     }
 }
 
@@ -165,10 +205,11 @@ private fun EmojiPasswordIcon(
     cornerRadius: Dp
 ) {
     val themeColors = LocalThemeColors.current
+    val shape = remember(cornerRadius) { cachedRoundedShape(cornerRadius) }
     Box(
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(cornerRadius))
+            .clip(shape)
             .background(themeColors.surfaceVariant),
         contentAlignment = Alignment.Center
     ) {
@@ -188,45 +229,61 @@ fun GeneratedPasswordIcon(
     size: Dp = 40.dp,
     cornerRadius: Dp = 12.dp
 ) {
+    val shape = remember(cornerRadius) { cachedRoundedShape(cornerRadius) }
     val brush = remember(label, iconValue) {
         GENERATED_BRUSHES[passwordIconPaletteIndex(label + iconValue, GENERATED_BRUSHES.size)]
     }
-    val symbol = remember(label, iconValue) { generatedSymbol(label, iconValue) }
+    val presetIcon = remember(iconValue) { generatedPresetVector(iconValue) }
+    val symbol = remember(label, presetIcon) {
+        if (presetIcon != null) "" else label.trim().take(1).uppercase().ifBlank { "P" }
+    }
     Box(
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(cornerRadius))
+            .clip(shape)
             .background(brush),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = symbol,
-            style = MaterialTheme.typography.bodyLarge.copy(
-                fontWeight = FontWeight.W800,
-                fontSize = (size.value * 0.34f).sp
-            ),
-            color = Color.White,
-            textAlign = TextAlign.Center
-        )
+        if (presetIcon != null) {
+            Icon(
+                imageVector = presetIcon,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(size * 0.52f)
+            )
+        } else {
+            Text(
+                text = symbol,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontWeight = FontWeight.W800,
+                    fontSize = (size.value * 0.36f).sp
+                ),
+                color = Color.White,
+                textAlign = TextAlign.Center
+            )
+        }
     }
 }
 
-private fun generatedSymbol(label: String, iconValue: String): String {
+private fun generatedPresetVector(iconValue: String): ImageVector? {
     return when (iconValue) {
-        "shield" -> "S"
-        "key" -> "K"
-        "card" -> "P"
-        "work" -> "W"
-        "cloud" -> "C"
-        else -> label.trim().take(1).uppercase().ifBlank { "P" }
+        "shield" -> Icons.Outlined.Shield
+        "key" -> Icons.Outlined.Key
+        "card" -> Icons.Outlined.CreditCard
+        "work" -> Icons.Outlined.WorkOutline
+        "cloud" -> Icons.Outlined.Cloud
+        else -> null
     }
 }
 
 private val GENERATED_BRUSHES: List<Brush> = listOf(
-    listOf(Color(0xFF0EA5E9), Color(0xFF14B8A6)),
-    listOf(Color(0xFF2563EB), Color(0xFF7C3AED)),
-    listOf(Color(0xFF059669), Color(0xFF84CC16)),
-    listOf(Color(0xFFEA580C), Color(0xFFF59E0B)),
-    listOf(Color(0xFFDB2777), Color(0xFF7C3AED)),
-    listOf(Color(0xFF0F766E), Color(0xFF1D4ED8))
+    listOf(Color(0xFF4769A6), Color(0xFF5D89C4)),
+    listOf(Color(0xFF3A7B7C), Color(0xFF55A19A)),
+    listOf(Color(0xFF5A5D9E), Color(0xFF7C79BF)),
+    listOf(Color(0xFF3D7D5C), Color(0xFF60A37E)),
+    listOf(Color(0xFF9C6942), Color(0xFFC78F5B)),
+    listOf(Color(0xFF945168), Color(0xFFB96E88)),
+    listOf(Color(0xFF3F7191), Color(0xFF619ABA)),
+    listOf(Color(0xFF5E6A82), Color(0xFF818EA8))
 ).map { Brush.linearGradient(it) }
+

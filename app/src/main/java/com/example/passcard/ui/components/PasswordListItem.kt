@@ -5,8 +5,11 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +27,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -64,13 +70,16 @@ import com.example.passcard.ui.theme.Radius18
 import com.example.passcard.ui.theme.Spacing12
 import com.example.passcard.ui.theme.Spacing14
 import com.example.passcard.ui.theme.ThemeColors
+import com.example.passcard.ui.theme.appleListRowSurface
 import com.example.passcard.ui.theme.appleSurface
+import com.example.passcard.ui.theme.cachedRoundedShape
 import com.example.passcard.ui.theme.rememberThemeColors
 import com.example.passcard.util.ClipboardHelper
 import com.example.passcard.util.PasswordIconType
 import com.example.passcard.util.playPassCardClick
 import kotlinx.coroutines.delay
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PasswordListItem(
     name: String,
@@ -83,6 +92,11 @@ fun PasswordListItem(
     copyContentDescription: String = "Copy password",
     copiedToastMessage: String = "Password copied",
     copyFailedMessage: String = "Could not copy",
+    isPinned: Boolean = false,
+    matchHint: String? = null,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit = {}
 ) {
     val view = LocalView.current
@@ -112,20 +126,44 @@ fun PasswordListItem(
                 scaleY = scale
             }
             .heightIn(min = 72.dp)
-            .appleSurface(colors = themeColors, radius = Radius18)
+            .appleListRowSurface(colors = themeColors, radius = Radius18)
+            .then(
+                if (selectionMode && selected) {
+                    Modifier.border(1.5.dp, themeColors.primary, cachedRoundedShape(Radius18))
+                } else {
+                    Modifier
+                }
+            )
             .drawWithContent {
                 drawContent()
                 if (pressed && touchInput) {
                     drawRect(themeColors.onSurface.copy(alpha = 0.04f))
                 }
             }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = {
-                    view.playPassCardClick()
-                    cardOrigin?.capture(cardToken, if (touchInput) cardCoordinates else null)
-                    onClick()
+            .then(
+                if (onLongClick != null) {
+                    Modifier.combinedClickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = {
+                            view.playPassCardClick()
+                            if (!selectionMode) {
+                                cardOrigin?.capture(cardToken, if (touchInput) cardCoordinates else null)
+                            }
+                            onClick()
+                        },
+                        onLongClick = onLongClick
+                    )
+                } else {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = {
+                            view.playPassCardClick()
+                            cardOrigin?.capture(cardToken, if (touchInput) cardCoordinates else null)
+                            onClick()
+                        }
+                    )
                 }
             )
             .padding(horizontal = Spacing14, vertical = 10.dp),
@@ -145,13 +183,27 @@ fun PasswordListItem(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Text(
-                text = name,
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.W600),
-                color = themeColors.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.W600),
+                    color = themeColors.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (isPinned) {
+                    Icon(
+                        imageVector = Icons.Outlined.PushPin,
+                        contentDescription = null,
+                        tint = themeColors.primary.copy(alpha = 0.72f),
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+            }
             if (email.isNotBlank()) Text(
                 text = email,
                 style = MaterialTheme.typography.bodySmall,
@@ -159,17 +211,38 @@ fun PasswordListItem(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (!matchHint.isNullOrBlank()) Text(
+                text = matchHint,
+                style = MaterialTheme.typography.labelSmall,
+                color = themeColors.primary.copy(alpha = 0.88f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
 
         Spacer(modifier = Modifier.width(Spacing12))
 
-        CopyPasswordButton(
-            text = password,
-            themeColors = themeColors,
-            contentDescription = copyContentDescription,
-            copiedContentDescription = copiedToastMessage,
-            failureMessage = copyFailedMessage
-        )
+        if (selectionMode) {
+            Box(
+                modifier = Modifier.size(48.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (selected) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                    contentDescription = null,
+                    tint = if (selected) themeColors.primary else themeColors.muted,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        } else {
+            CopyPasswordButton(
+                text = password,
+                themeColors = themeColors,
+                contentDescription = copyContentDescription,
+                copiedContentDescription = copiedToastMessage,
+                failureMessage = copyFailedMessage
+            )
+        }
     }
 }
 
@@ -303,7 +376,7 @@ fun SimplePasswordListItem(
                 scaleY = scale
             }
             .heightIn(min = 72.dp)
-            .appleSurface(colors = themeColors, radius = Radius18)
+            .appleListRowSurface(colors = themeColors, radius = Radius18)
             .drawWithContent {
                 drawContent()
                 if (pressed && touchInput) {

@@ -2,6 +2,8 @@ package com.example.passcard.crypto
 
 import com.example.passcard.data.CustomField
 import com.example.passcard.data.CustomFieldsCodec
+import com.example.passcard.data.PasswordHistoryCodec
+import com.example.passcard.data.PasswordHistoryEntry
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -215,7 +217,9 @@ data class VaultPasswordRecord(
     val iconAssetId: String? = null,
     val website: String = "",
     val linkedAccountId: String = "",
-    val customFields: List<CustomField> = emptyList()
+    val customFields: List<CustomField> = emptyList(),
+    val isPinned: Boolean = false,
+    val passwordHistory: List<PasswordHistoryEntry> = emptyList()
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -235,6 +239,10 @@ data class VaultPasswordRecord(
         put("iconValue", iconValue)
         put("linkedAccountId", linkedAccountId)
         put("customFields", CustomFieldsCodec.toJsonArray(customFields))
+        put("isPinned", isPinned)
+        if (passwordHistory.isNotEmpty()) {
+            put("passwordHistory", PasswordHistoryCodec.toJsonArray(passwordHistory))
+        }
         if (iconAssetId != null) put("iconAssetId", iconAssetId)
         if (deletedAt != null) put("deletedAt", deletedAt)
     }
@@ -263,7 +271,9 @@ data class VaultPasswordRecord(
                 iconValue = json.optString("iconValue", ""),
                 iconAssetId = if (json.has("iconAssetId") && !json.isNull("iconAssetId")) json.getString("iconAssetId") else null,
                 linkedAccountId = json.optString("linkedAccountId", ""),
-                customFields = CustomFieldsCodec.decodeJsonArray(json.optJSONArray("customFields"))
+                customFields = CustomFieldsCodec.decodeJsonArray(json.optJSONArray("customFields")),
+                isPinned = json.optBoolean("isPinned", false),
+                passwordHistory = PasswordHistoryCodec.decodeJsonArray(json.optJSONArray("passwordHistory"))
             )
         }
     }

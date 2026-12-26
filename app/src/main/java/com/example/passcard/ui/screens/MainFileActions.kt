@@ -199,7 +199,7 @@ fun rememberMainFileActions(
                 }
                 Toast.makeText(context, message, Toast.LENGTH_LONG).show()
             } finally {
-                updateUiState { it.copy(fileOperationStage = null) }
+                updateUiState { it.copy(fileOperationStage = null, exportTargetIds = null) }
             }
         }
     }
@@ -213,7 +213,11 @@ fun rememberMainFileActions(
             try {
                 withContext(Dispatchers.IO) {
                     val resolver = context.contentResolver
-                    val exportData = latestLoadAllPasswords().map { password ->
+                    val targetIds = readUiState().exportTargetIds
+                    val sourceItems = latestLoadAllPasswords().let { items ->
+                        if (targetIds != null) items.filter { it.id in targetIds } else items
+                    }
+                    val exportData = sourceItems.map { password ->
                         ExportPasswordEntry(
                             service = password.name,
                             username = password.username,
@@ -252,7 +256,7 @@ fun rememberMainFileActions(
                 if (!complete) withContext(NonCancellable + Dispatchers.IO) {
                     runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
                 }
-                updateUiState { it.copy(fileOperationStage = null) }
+                updateUiState { it.copy(fileOperationStage = null, exportTargetIds = null) }
             }
             val zh = language == AppLanguage.CHINESE
             if (offerSavedExportShare(
@@ -350,7 +354,7 @@ fun rememberMainFileActions(
                     )
                 }
             } finally {
-                updateUiState { it.copy(fileOperationStage = null) }
+                updateUiState { it.copy(fileOperationStage = null, exportTargetIds = null) }
             }
         }
     }
